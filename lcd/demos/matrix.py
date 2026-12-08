@@ -43,6 +43,9 @@ for level in range(SHADE_LAST + 1):
     red = 0 if level < 12 else (level - 11) * 35
     blue = 0 if level < 14 else (level - 13) * 25
     SHADES.append(fbutil.pack(red, min(green, 255), blue))
+# The tip alone. The cell behind it keeps the brightest trail shade.
+SHADES.append(fbutil.pack(230, 255, 200))
+HEAD_SHADE = SHADE_LAST + 1
 
 
 SPAN = 14
@@ -137,22 +140,37 @@ def advance():
         HEADS[col] = head
 
 
+FLIP = 0
+
+
 def draw(buf):
+    global FLIP
+    FLIP += 1
     buf[:] = fbutil.BLANK
     sprites = SPRITES
     yoff = YOFF
     xoff = XOFF
+    rows = ROWS
+    glyphs = GLYPH_COUNT
+    # About five times a second. A slow drop sits on a row for two motion
+    # steps, so the tip changes about twice before the column moves.
+    spin = FLIP % 6 == 0
     for col in range(COLS):
         cells = CELLS[col]
         tail = TAILS[col]
         hx = int(HEADS[col])
+        if spin and 0 <= hx < rows:
+            cells[hx] = (cells[hx] + 1 + (col & 3)) % glyphs
         xo = xoff[col]
         for row in range(ROWS):
             back = hx - row
             if back < 0 or back >= tail:
                 continue
-            span = tail - 1
-            shade = SHADE_LAST if span <= 0 else SHADE_LAST - (back * SHADE_LAST // span)
+            if back == 0:
+                shade = HEAD_SHADE
+            else:
+                span = tail - 1
+                shade = SHADE_LAST if span <= 0 else SHADE_LAST - (back * SHADE_LAST // span)
             strips = sprites[cells[row]][shade]
             base = yoff[row]
             o0 = xo[0] + base
@@ -168,6 +186,6 @@ def draw(buf):
 
 
 if __name__ == "__main__":
-    # The panel still updates at 30fps. The drops advance 10 times a second,
-    # which is the pace the old slow frames happened to land on.
+    # The panel updates at 30fps. The head glyph flips about 5 times a second.
+    # The drops themselves still advance 10 times a second.
     fbutil.play(draw, advance, step=1.0 / 10.0, fps=30)
