@@ -69,8 +69,9 @@ XOFF = tuple(
     for col in range(COLS)
 )
 GLYPH_COUNT = len(GLYPHS)
-HEADS = [float((col * 3) % ROWS) for col in range(COLS)]
-SPEEDS = [0.22 + (col % 7) * 0.05 for col in range(COLS)]
+# Spread across a long off-screen gap so only some columns are falling.
+HEADS = [float((col * 7) % 42 - 28) for col in range(COLS)]
+# One row per frame. Trail length is the old 4 to 8 glyphs.
 TAILS = [4 + (col % 5) for col in range(COLS)]
 CELLS = [[(col + row * 3) % GLYPH_COUNT for row in range(ROWS)] for col in range(COLS)]
 # Glyph is chosen once, when the head enters that row.
@@ -83,11 +84,10 @@ def draw(buf, tick):
     yoff = YOFF
     xoff = XOFF
     for col in range(COLS):
-        head = HEADS[col] + SPEEDS[col]
+        head = HEADS[col] + 1
         tail = TAILS[col]
         if head - tail > ROWS:
-            head = -float(1 + (tick + col) % ROWS)
-            SPEEDS[col] = 0.22 + ((col * 5 + tick) % 7) * 0.05
+            head = -float(20 + ((col * 5 + tick) % 21))
             tail = 4 + ((col + tick) % 5)
             TAILS[col] = tail
         HEADS[col] = head
