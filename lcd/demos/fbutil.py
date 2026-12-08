@@ -33,6 +33,41 @@ def plot(buf, x, y, lo, hi):
     buf[offset + 1] = hi
 
 
+# Chunky 8x8 cells. Plasma, tunnel, and fire draw this grid, then one
+# column copy per cell instead of one Python write per pixel.
+BLOCK = 8
+BW = W // BLOCK
+BH = H // BLOCK
+BLOCK_BYTES = BLOCK * 2
+SPAN = BH * BLOCK_BYTES
+MARGIN_Y = (H - BH * BLOCK) // 2
+_STRIPS = [bytearray(SPAN) for _ in range(BW)]
+
+
+def block_runs(colors):
+    return [bytes((lo, hi)) * BLOCK for lo, hi in colors]
+
+
+def paint_blocks(buf, cells, runs):
+    strips = _STRIPS
+    offs = COL_OFF
+    bias = MARGIN_Y << 1
+    span = SPAN
+    step = BLOCK_BYTES
+    bw = BW
+    bh = BH
+    for lx in range(bw):
+        strip = strips[lx]
+        pos = 0
+        for ly in range(bh):
+            strip[pos:pos + step] = runs[cells[ly * bw + lx]]
+            pos += step
+        x0 = lx * BLOCK
+        for dx in range(BLOCK):
+            offset = offs[x0 + dx] + bias
+            buf[offset:offset + span] = strip
+
+
 def gl_screen(action):
     subprocess.call(
         ["/etc/init.d/gl_screen", action],
@@ -88,6 +123,11 @@ def run(draw, fps=30):
                 while not stop.is_set():
                     draw(buf, tick)
                     tick += 1
+                    if len(buf) != FB_BYTES:
+                        if len(buf) > FB_BYTES:
+                            del buf[FB_BYTES:]
+                        else:
+                            buf.extend(BLANK[len(buf):])
                     mm[:] = buf
                     mm.flush()
                     stop.wait(delay)
