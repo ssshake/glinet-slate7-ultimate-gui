@@ -23,28 +23,27 @@ return view.extend({
 				"pgrep -f '/root/dagganet/lcd/text_marquee[.]sh' >/dev/null && echo 1 || echo 0"
 			]).catch(function() { return { code: 1, stdout: '0' }; }),
 			fs.exec('/bin/sh', [ '-c',
-				'printf "%s\\n%s\\n%s\\n" ' +
-				'"$(uci -q get glfan.@globals[0].temperature)" ' +
-				'"$(uci -q get glfan.@globals[0].integration)" ' +
-				'"$(uci -q get glfan.@globals[0].differential)"'
+				'raw=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0); echo $((raw / 1000)); ' +
+				'cat /sys/class/thermal/cooling_device0/cur_state 2>/dev/null || echo 0; ' +
+				'if [ -f /var/run/dagganet-fanhold.pid ] && kill -0 "$(cat /var/run/dagganet-fanhold.pid)" 2>/dev/null; then echo 1; else echo 0; fi; ' +
+				'cat /etc/dagganet-fan-pwm 2>/dev/null || true'
 			]).catch(function() { return { code: 1, stdout: '' }; }),
-			fs.read('/etc/dagganet-glfan.bak').catch(function() { return ''; }),
 			fs.exec('/bin/sh', [ '-c', 'cat /tmp/dagganet-marquee.txt 2>/dev/null || true' ]).catch(function() { return { stdout: '' }; })
 		]);
 	},
 
 	render: function(res) {
 		var running = String(res[0].stdout || '').trim() === '1';
-		var saved = String(res[2] || '').trim();
 		var fan = String(res[1].stdout || '').trim().split('\n');
-		var tempInput = fanInput(fan[0] || '');
-		var integInput = fanInput(fan[1] || '');
-		var diffInput = fanInput(fan[2] || '');
+		var cpu = fan[0] || '?';
+		var duty = fan[1] || '?';
+		var override = fan[2] === '1';
+		var speedInput = fanInput(fan[3] || duty || '0');
 		var textInput = E('input', {
 			'type': 'text',
 			'autocomplete': 'off',
 			'style': 'width:22em;max-width:100%',
-			'value': String(res[3] && res[3].stdout || '').replace(/\s+$/g, '')
+			'value': String(res[2] && res[2].stdout || '').replace(/\s+$/g, '')
 		});
 
 		var startAttrs = {
@@ -61,37 +60,27 @@ return view.extend({
 			stopAttrs.disabled = 'disabled';
 
 		var fanBody = [
-			E('p', {}, _('The fan stays off while the CPU is below Temperature. The first Apply keeps the previous values so Restore can put them back.'))
-		];
-
-		if (res[1].code !== 0 && !fan[0]) {
-			fanBody.push(E('p', {}, _('glfan config is not available.')));
-		} else {
-			fanBody.push(
-				field(_('Temperature'), tempInput),
-				field(_('Integration'), integInput),
-				field(_('Differential'), diffInput)
-			);
-			if (saved)
-				fanBody.push(E('p', {}, _('Saved: %s').format(saved.replace(/\n/g, ', '))));
-			var actions = [
+			E('p', {}, override
+				? _('Override is holding the fan at the duty below. gl_fan is stopped.')
+				: _('Stock gl_fan is in control.')),
+			E('p', {}, _('CPU %s°C. Fan duty %s / 255.').format(cpu, duty)),
+			field(_('Speed'), speedInput),
+			E('p', {}, _('0 is off, 255 is full. The same write as custom_fan.sh, repeated every 10 seconds.')),
+			E('div', { 'class': 'cbi-page-actions' }, [
 				E('button', {
 					'class': 'btn cbi-button cbi-button-positive',
 					'type': 'button',
 					'click': ui.createHandlerFn(this, function() {
-						return this.applyFan(tempInput.value, integInput.value, diffInput.value);
+						return this.setFanSpeed(speedInput.value);
 					})
-				}, _('Apply'))
-			];
-			if (saved) {
-				actions.push(E('button', {
+				}, _('Set speed')),
+				E('button', {
 					'class': 'btn cbi-button cbi-button-reset',
 					'type': 'button',
-					'click': ui.createHandlerFn(this, 'restoreFan')
-				}, _('Restore')));
-			}
-			fanBody.push(E('div', { 'class': 'cbi-page-actions' }, actions));
-		}
+					'click': ui.createHandlerFn(this, 'stockFan')
+				}, _('Stock gl_fan'))
+			])
+		];
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('Dagganet')),
@@ -114,7 +103,7 @@ return view.extend({
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('Stock fan'))
+				E('h3', {}, _('Fan'))
 			].concat(fanBody))
 		]);
 	},
@@ -148,19 +137,17 @@ return view.extend({
 		return fs.exec('/bin/sh', [ '-c', STOP_BOTH ]).then(done);
 	},
 
-	applyFan: function(temp, integ, diff) {
-		temp = String(temp == null ? '' : temp).trim();
-		integ = String(integ == null ? '' : integ).trim();
-		diff = String(diff == null ? '' : diff).trim();
-		if (!/^\d{1,4}$/.test(temp) || !/^\d{1,4}$/.test(integ) || !/^\d{1,4}$/.test(diff)) {
-			ui.addNotification(null, E('p', {}, _('Enter whole numbers for all three fan values.')), 'error');
+	setFanSpeed: function(speed) {
+		speed = String(speed == null ? '' : speed).trim();
+		if (!/^\d{1,3}$/.test(speed) || Number(speed) > 255) {
+			ui.addNotification(null, E('p', {}, _('Enter a fan duty from 0 to 255.')), 'error');
 			return;
 		}
-		return fs.exec('/bin/sh', [ '/root/dagganet/fan/glfan_apply.sh', temp, integ, diff ]).then(done);
+		return fs.exec('/bin/sh', [ '/root/dagganet/fan/fan_override.sh', 'set', speed ]).then(done);
 	},
 
-	restoreFan: function() {
-		return fs.exec('/bin/sh', [ '/root/dagganet/fan/glfan_apply.sh', 'restore' ]).then(done);
+	stockFan: function() {
+		return fs.exec('/bin/sh', [ '/root/dagganet/fan/fan_override.sh', 'stock' ]).then(done);
 	},
 
 	handleSaveApply: null,
