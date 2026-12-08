@@ -1,31 +1,51 @@
 'use strict';
 'require view';
 'require fs';
-'require uci';
 'require ui';
 
 var PLAY = '/root/dagganet/lcd/play.sh';
+var STOP_BOTH =
+	'start-stop-daemon -K -p /var/run/dagganet-play.pid 2>/dev/null || true; ' +
+	'start-stop-daemon -K -p /var/run/dagganet-text.pid 2>/dev/null || true; ' +
+	'pids=$(pgrep -f "/root/dagganet/lcd/play[.]sh" || true); ' +
+	'pids2=$(pgrep -f "/root/dagganet/lcd/text_marquee[.]sh" || true); ' +
+	'killpids=""; ' +
+	'for p in $pids $pids2; do [ "$p" = "$$" ] || killpids="$killpids $p"; done; ' +
+	'[ -n "$killpids" ] && kill $killpids 2>/dev/null || true; ' +
+	'rm -f /var/run/dagganet-play.pid /var/run/dagganet-text.pid; ' +
+	'sleep 1; ';
 
 return view.extend({
 	load: function() {
 		return Promise.all([
 			fs.exec('/bin/sh', [ '-c',
-				"pgrep -f '/root/dagganet/lcd/play[.]sh' >/dev/null && echo 1 || echo 0"
+				"pgrep -f '/root/dagganet/lcd/play[.]sh' >/dev/null && echo 1 && exit 0; " +
+				"pgrep -f '/root/dagganet/lcd/text_marquee[.]sh' >/dev/null && echo 1 || echo 0"
 			]).catch(function() { return { code: 1, stdout: '0' }; }),
-			uci.load('glfan').catch(function() { return null; }),
-			fs.read('/etc/dagganet-glfan.bak').catch(function() { return ''; })
+			fs.exec('/bin/sh', [ '-c',
+				'printf "%s\\n%s\\n%s\\n" ' +
+				'"$(uci -q get glfan.@globals[0].temperature)" ' +
+				'"$(uci -q get glfan.@globals[0].integration)" ' +
+				'"$(uci -q get glfan.@globals[0].differential)"'
+			]).catch(function() { return { code: 1, stdout: '' }; }),
+			fs.read('/etc/dagganet-glfan.bak').catch(function() { return ''; }),
+			fs.exec('/bin/sh', [ '-c', 'cat /tmp/dagganet-marquee.txt 2>/dev/null || true' ]).catch(function() { return { stdout: '' }; })
 		]);
 	},
 
 	render: function(res) {
 		var running = String(res[0].stdout || '').trim() === '1';
 		var saved = String(res[2] || '').trim();
-		var g = {};
-
-		if (res[1]) {
-			var list = uci.sections('glfan', 'globals') || [];
-			g = list[0] || {};
-		}
+		var fan = String(res[1].stdout || '').trim().split('\n');
+		var tempInput = fanInput(fan[0] || '');
+		var integInput = fanInput(fan[1] || '');
+		var diffInput = fanInput(fan[2] || '');
+		var textInput = E('input', {
+			'type': 'text',
+			'autocomplete': 'off',
+			'style': 'width:22em;max-width:100%',
+			'value': String(res[3] && res[3].stdout || '').replace(/\s+$/g, '')
+		});
 
 		var startAttrs = {
 			'class': 'btn cbi-button cbi-button-apply',
@@ -41,28 +61,32 @@ return view.extend({
 			stopAttrs.disabled = 'disabled';
 
 		var fanBody = [
-			E('p', {}, _('Same three glfan options as stock-fan-modify.sh. The first Apply keeps the previous values so Restore can put them back.'))
+			E('p', {}, _('The fan stays off while the CPU is below Temperature. The first Apply keeps the previous values so Restore can put them back.'))
 		];
 
-		if (!res[1]) {
+		if (res[1].code !== 0 && !fan[0]) {
 			fanBody.push(E('p', {}, _('glfan config is not available.')));
 		} else {
 			fanBody.push(
-				field('dagganet-temp', _('Temperature'), g.temperature),
-				field('dagganet-integ', _('Integration'), g.integration),
-				field('dagganet-diff', _('Differential'), g.differential)
+				field(_('Temperature'), tempInput),
+				field(_('Integration'), integInput),
+				field(_('Differential'), diffInput)
 			);
 			if (saved)
 				fanBody.push(E('p', {}, _('Saved: %s').format(saved.replace(/\n/g, ', '))));
 			var actions = [
 				E('button', {
-					'class': 'btn cbi-button cbi-button-apply',
-					'click': ui.createHandlerFn(this, 'applyFan')
+					'class': 'btn cbi-button cbi-button-positive',
+					'type': 'button',
+					'click': ui.createHandlerFn(this, function() {
+						return this.applyFan(tempInput.value, integInput.value, diffInput.value);
+					})
 				}, _('Apply'))
 			];
 			if (saved) {
 				actions.push(E('button', {
 					'class': 'btn cbi-button cbi-button-reset',
+					'type': 'button',
 					'click': ui.createHandlerFn(this, 'restoreFan')
 				}, _('Restore')));
 			}
@@ -74,9 +98,18 @@ return view.extend({
 			E('div', { 'class': 'cbi-map-descr' }, _('Marquee is %s.').format(PLAY)),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Marquee')),
-				E('p', {}, running ? _('play.sh is running.') : _('play.sh is not running.')),
+				E('p', {}, running ? _('A marquee is running.') : _('No marquee is running.')),
+				field(_('Text'), textInput),
+				E('p', {}, _('Any English keyboard character. Letters are drawn as capitals.')),
 				E('div', { 'class': 'cbi-page-actions' }, [
-					E('button', startAttrs, _('Start')),
+					E('button', {
+						'class': 'btn cbi-button cbi-button-positive',
+						'type': 'button',
+						'click': ui.createHandlerFn(this, function() {
+							return this.playText(textInput.value);
+						})
+					}, _('Play text')),
+					E('button', startAttrs, _('Built-in')),
 					E('button', stopAttrs, _('Stop'))
 				])
 			]),
@@ -86,65 +119,48 @@ return view.extend({
 		]);
 	},
 
+	playText: function(text) {
+		text = String(text == null ? '' : text).replace(/^\s+|\s+$/g, '');
+		if (!text || !/^[\x20-\x7e]{1,80}$/.test(text)) {
+			ui.addNotification(null, E('p', {}, _('Use 1 to 80 English keyboard characters.')), 'error');
+			return;
+		}
+		return fs.exec('/bin/sh', [ '-c',
+			'printf \'%s\' "$1" > /tmp/dagganet-marquee.txt; ' + STOP_BOTH +
+			'sh -n /root/dagganet/lcd/text_marquee.sh || exit 1; ' +
+			'start-stop-daemon -S -b -m -p /var/run/dagganet-text.pid -x /bin/sh -- /root/dagganet/lcd/text_marquee.sh || exit 1; ' +
+			'sleep 1; ' +
+			'kill -0 "$(cat /var/run/dagganet-text.pid)" 2>/dev/null || { echo "text marquee exited"; exit 1; }',
+			'dagganet', text
+		]).then(done);
+	},
+
 	startPlay: function() {
 		return fs.exec('/bin/sh', [ '-c',
+			STOP_BOTH +
 			'pid=/var/run/dagganet-play.pid; ' +
-			'[ -f "$pid" ] && kill -0 "$(cat "$pid")" 2>/dev/null && exit 0; ' +
 			'start-stop-daemon -S -b -m -p "$pid" -x ' + PLAY + '; ' +
 			'sleep 1'
 		]).then(done);
 	},
 
 	stopPlay: function() {
-		return fs.exec('/bin/sh', [ '-c',
-			'start-stop-daemon -K -p /var/run/dagganet-play.pid 2>/dev/null || true; ' +
-			'pids=$(pgrep -f "/root/dagganet/lcd/play[.]sh" || true); ' +
-			'[ -n "$pids" ] && kill $pids 2>/dev/null || true; ' +
-			'rm -f /var/run/dagganet-play.pid; ' +
-			'sleep 1'
-		]).then(done);
+		return fs.exec('/bin/sh', [ '-c', STOP_BOTH ]).then(done);
 	},
 
-	applyFan: function() {
-		var temp = document.getElementById('dagganet-temp').value;
-		var integ = document.getElementById('dagganet-integ').value;
-		var diff = document.getElementById('dagganet-diff').value;
+	applyFan: function(temp, integ, diff) {
+		temp = String(temp == null ? '' : temp).trim();
+		integ = String(integ == null ? '' : integ).trim();
+		diff = String(diff == null ? '' : diff).trim();
 		if (!/^\d{1,4}$/.test(temp) || !/^\d{1,4}$/.test(integ) || !/^\d{1,4}$/.test(diff)) {
 			ui.addNotification(null, E('p', {}, _('Enter whole numbers for all three fan values.')), 'error');
 			return;
 		}
-		return fs.exec('/bin/sh', [ '-c',
-			'case $1 in \'\'|*[!0-9]*) echo bad temperature; exit 2;; esac; ' +
-			'case $2 in \'\'|*[!0-9]*) echo bad integration; exit 2;; esac; ' +
-			'case $3 in \'\'|*[!0-9]*) echo bad differential; exit 2;; esac; ' +
-			'bak=/etc/dagganet-glfan.bak; ' +
-			'if [ ! -s "$bak" ]; then ' +
-			'{ echo "temperature=$(uci -q get glfan.@globals[0].temperature)"; ' +
-			'echo "integration=$(uci -q get glfan.@globals[0].integration)"; ' +
-			'echo "differential=$(uci -q get glfan.@globals[0].differential)"; } > "$bak"; ' +
-			'fi; ' +
-			'uci set "glfan.@globals[0].temperature=$1"; ' +
-			'uci set "glfan.@globals[0].integration=$2"; ' +
-			'uci set "glfan.@globals[0].differential=$3"; ' +
-			'uci commit glfan; ' +
-			'/etc/init.d/gl_fan restart',
-			'dagganet', temp, integ, diff
-		]).then(done);
+		return fs.exec('/bin/sh', [ '/root/dagganet/fan/glfan_apply.sh', temp, integ, diff ]).then(done);
 	},
 
 	restoreFan: function() {
-		return fs.exec('/bin/sh', [ '-c',
-			'bak=/etc/dagganet-glfan.bak; ' +
-			'[ -s "$bak" ] || { echo "No saved fan settings"; exit 1; }; ' +
-			'temperature=; integration=; differential=; ' +
-			'. "$bak"; ' +
-			'uci set "glfan.@globals[0].temperature=$temperature"; ' +
-			'uci set "glfan.@globals[0].integration=$integration"; ' +
-			'uci set "glfan.@globals[0].differential=$differential"; ' +
-			'uci commit glfan; ' +
-			'/etc/init.d/gl_fan restart; ' +
-			'rm -f "$bak"'
-		]).then(done);
+		return fs.exec('/bin/sh', [ '/root/dagganet/fan/glfan_apply.sh', 'restore' ]).then(done);
 	},
 
 	handleSaveApply: null,
@@ -152,19 +168,20 @@ return view.extend({
 	handleReset: null
 });
 
-function field(id, label, value) {
+function fanInput(value) {
+	return E('input', {
+		'type': 'text',
+		'inputmode': 'numeric',
+		'autocomplete': 'off',
+		'style': 'width:6em',
+		'value': value
+	});
+}
+
+function field(label, input) {
 	return E('div', { 'class': 'cbi-value' }, [
-		E('label', { 'class': 'cbi-value-title', 'for': id }, label),
-		E('div', { 'class': 'cbi-value-field' }, [
-			E('input', {
-				'id': id,
-				'class': 'cbi-input-text',
-				'type': 'number',
-				'min': '0',
-				'step': '1',
-				'value': value != null ? String(value) : ''
-			})
-		])
+		E('label', { 'class': 'cbi-value-title' }, label),
+		E('div', { 'class': 'cbi-value-field' }, [ input ])
 	]);
 }
 
