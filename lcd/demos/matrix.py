@@ -42,15 +42,19 @@ for level in range(8):
     SHADES.append(fbutil.pack(red, min(green, 255), blue))
 
 
+SPAN = 14
+
+
 def bake_strips(rows, lo, hi):
     strips = []
     for rx in range(5):
         mask = 16 >> rx
-        col = bytearray(14)
+        col = bytearray(SPAN)
         for ry, bits in enumerate(rows):
             if bits & mask:
-                col[ry * 2] = lo
-                col[ry * 2 + 1] = hi
+                at = ry * 2
+                col[at] = lo
+                col[at + 1] = hi
         strips.append(bytes(col))
     return tuple(strips)
 
@@ -69,6 +73,8 @@ HEADS = [float((col * 3) % ROWS) for col in range(COLS)]
 SPEEDS = [0.22 + (col % 7) * 0.05 for col in range(COLS)]
 TAILS = [4 + (col % 5) for col in range(COLS)]
 CELLS = [[(col + row * 3) % GLYPH_COUNT for row in range(ROWS)] for col in range(COLS)]
+# Glyph is chosen once, when the head enters that row.
+SEEN = [int(head) for head in HEADS]
 
 
 def draw(buf, tick):
@@ -87,26 +93,27 @@ def draw(buf, tick):
         HEADS[col] = head
         cells = CELLS[col]
         hx = int(head)
-        if 0 <= hx < ROWS and ((tick + col) & 1) == 0:
-            cells[hx] = (cells[hx] + 1 + (tick & 7)) % GLYPH_COUNT
+        if hx != SEEN[col]:
+            SEEN[col] = hx
+            if 0 <= hx < ROWS:
+                cells[hx] = (cells[hx] + 1 + (col & 3)) % GLYPH_COUNT
         xo = xoff[col]
-        scale = 7.0 / tail
         for row in range(ROWS):
-            dist = head - row
-            if dist < 0.0 or dist >= tail:
+            back = hx - row
+            if back < 0 or back >= tail:
                 continue
-            strips = sprites[cells[row]][7 - int(dist * scale)]
+            strips = sprites[cells[row]][7 - (back * 7 // tail)]
             base = yoff[row]
             o0 = xo[0] + base
-            buf[o0:o0 + 14] = strips[0]
+            buf[o0:o0 + SPAN] = strips[0]
             o1 = xo[1] + base
-            buf[o1:o1 + 14] = strips[1]
+            buf[o1:o1 + SPAN] = strips[1]
             o2 = xo[2] + base
-            buf[o2:o2 + 14] = strips[2]
+            buf[o2:o2 + SPAN] = strips[2]
             o3 = xo[3] + base
-            buf[o3:o3 + 14] = strips[3]
+            buf[o3:o3 + SPAN] = strips[3]
             o4 = xo[4] + base
-            buf[o4:o4 + 14] = strips[4]
+            buf[o4:o4 + SPAN] = strips[4]
 
 
 if __name__ == "__main__":
