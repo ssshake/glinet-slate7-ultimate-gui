@@ -105,11 +105,15 @@ def roll(col, salt):
 SPEED = []
 TAILS = []
 WAIT = []
+LAST_HEAD = []
+HELD = []
 for col in range(COLS):
     speed, tail, gap = roll(col, 0)
     SPEED.append(speed)
     TAILS.append(tail)
     WAIT.append(0)
+    LAST_HEAD.append(-999)
+    HELD.append(0)
 
 
 def advance():
@@ -140,27 +144,26 @@ def advance():
         HEADS[col] = head
 
 
-FLIP = 0
-
-
 def draw(buf):
-    global FLIP
-    FLIP += 1
     buf[:] = fbutil.BLANK
     sprites = SPRITES
     yoff = YOFF
     xoff = XOFF
     rows = ROWS
     glyphs = GLYPH_COUNT
-    # About five times a second. A slow drop sits on a row for two motion
-    # steps, so the tip changes about twice before the column moves.
-    spin = FLIP % 6 == 0
     for col in range(COLS):
         cells = CELLS[col]
         tail = TAILS[col]
         hx = int(HEADS[col])
-        if spin and 0 <= hx < rows:
-            cells[hx] = (cells[hx] + 1 + (col & 3)) % glyphs
+        # Every new row already got its own character in advance(). A slow
+        # drop then sits, so its tip changes again while it waits.
+        if hx != LAST_HEAD[col]:
+            LAST_HEAD[col] = hx
+            HELD[col] = 0
+        elif SPEED[col] == SLOW and 0 <= hx < rows:
+            HELD[col] += 1
+            if HELD[col] % 2 == 0:
+                cells[hx] = (cells[hx] + 1 + (col & 3)) % glyphs
         xo = xoff[col]
         for row in range(ROWS):
             back = hx - row
@@ -186,6 +189,6 @@ def draw(buf):
 
 
 if __name__ == "__main__":
-    # The panel updates at 30fps. The head glyph flips about 5 times a second.
-    # The drops themselves still advance 10 times a second.
+    # The panel updates at 30fps. The drops still advance 10 times a second.
+    # Each new row gets a new character. Slow tips also change while they sit.
     fbutil.play(draw, advance, step=1.0 / 10.0, fps=30)
