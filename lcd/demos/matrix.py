@@ -71,15 +71,37 @@ XOFF = tuple(
 GLYPH_COUNT = len(GLYPHS)
 # 29 and 64 share no factors, so every column gets a different phase.
 HEADS = [float((col * 29) % 64 - 40) for col in range(COLS)]
-GAPS = [30 + ((col * 13) % 37) for col in range(COLS)]
-# One row per frame. Trail length is the old 4 to 8 glyphs.
-TAILS = [4 + (col % 5) for col in range(COLS)]
 CELLS = [[(col + row * 3) % GLYPH_COUNT for row in range(ROWS)] for col in range(COLS)]
-# Slow misses one frame in four. Fast takes one extra row every third frame.
-PATTERN = ((1, 1, 1, 0), (1,), (1, 1, 2))
-PACE = [0 if (col * 11) % 5 < 2 else 2 if (col * 11) % 5 == 4 else 1 for col in range(COLS)]
-PHASE = [col % len(PATTERN[PACE[col]]) for col in range(COLS)]
+# Rows gained, and how many steps that takes. Slow is one row every three
+# steps. Normal is one per step. Fast is two per step. A drop keeps one of
+# these for the whole fall. The next drop in that column rolls again.
+SLOW = (1, 3)
+NORMAL = (1, 1)
+FAST = (2, 1)
 TICK = 0
+
+
+def roll(col, salt):
+    pick = (col * 19 + salt * 7) % 10
+    if pick == 0:
+        speed = SLOW
+    elif pick == 1:
+        speed = FAST
+    else:
+        speed = NORMAL
+    tail = 4 + ((col * 5 + salt * 3) % 13)
+    gap = 30 + ((col * 13 + salt * 5) % 37)
+    return speed, tail, gap
+
+
+SPEED = []
+TAILS = []
+WAIT = []
+for col in range(COLS):
+    speed, tail, gap = roll(col, 0)
+    SPEED.append(speed)
+    TAILS.append(tail)
+    WAIT.append(0)
 
 
 def advance():
@@ -87,10 +109,10 @@ def advance():
     TICK += 1
     for col in range(COLS):
         cells = CELLS[col]
-        pattern = PATTERN[PACE[col]]
-        phase = PHASE[col]
-        step = pattern[phase]
-        PHASE[col] = 0 if phase + 1 == len(pattern) else phase + 1
+        num, den = SPEED[col]
+        WAIT[col] += num
+        step = WAIT[col] // den
+        WAIT[col] -= step * den
         if step:
             prev = int(HEADS[col])
             head = HEADS[col] + step
@@ -101,9 +123,12 @@ def advance():
             head = HEADS[col]
         tail = TAILS[col]
         if head - tail > ROWS:
-            head = -float(GAPS[col])
-            tail = 4 + ((col + TICK) % 5)
+            speed, tail, gap = roll(col, TICK)
+            SPEED[col] = speed
             TAILS[col] = tail
+            WAIT[col] = 0
+            num, den = speed
+            head = -float(gap * num) / den
         HEADS[col] = head
 
 
@@ -136,4 +161,6 @@ def draw(buf):
 
 
 if __name__ == "__main__":
-    fbutil.play(draw, advance, step=1.0 / 24.0, fps=30)
+    # The panel still updates at 30fps. The drops advance 10 times a second,
+    # which is the pace the old slow frames happened to land on.
+    fbutil.play(draw, advance, step=1.0 / 10.0, fps=30)
