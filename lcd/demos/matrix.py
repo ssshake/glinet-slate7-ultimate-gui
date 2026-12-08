@@ -72,10 +72,10 @@ GLYPH_COUNT = len(GLYPHS)
 # 29 and 64 share no factors, so every column gets a different phase.
 HEADS = [float((col * 29) % 64 - 40) for col in range(COLS)]
 CELLS = [[(col + row * 3) % GLYPH_COUNT for row in range(ROWS)] for col in range(COLS)]
-# Rows gained, and how many steps that takes. Slow is one row every three
+# Rows gained, and how many steps that takes. Slow is one row every two
 # steps. Normal is one per step. Fast is two per step. A drop keeps one of
 # these for the whole fall. The next drop in that column rolls again.
-SLOW = (1, 3)
+SLOW = (1, 2)
 NORMAL = (1, 1)
 FAST = (2, 1)
 TICK = 0
@@ -85,11 +85,13 @@ def roll(col, salt):
     pick = (col * 19 + salt * 7) % 10
     if pick == 0:
         speed = SLOW
+        tail = 6 + ((col + salt) % 3)
     elif pick == 1:
         speed = FAST
+        tail = 20 + ((col * 3 + salt) % 9)
     else:
         speed = NORMAL
-    tail = 4 + ((col * 5 + salt * 3) % 13)
+        tail = 12 + ((col * 3 + salt) % 5)
     gap = 30 + ((col * 13 + salt * 5) % 37)
     return speed, tail, gap
 
