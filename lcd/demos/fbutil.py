@@ -40,32 +40,40 @@ def plot(buf, x, y, lo, hi):
 BLOCK = 8
 BW = W // BLOCK
 BH = H // BLOCK
-BLOCK_BYTES = BLOCK * 2
-SPAN = BH * BLOCK_BYTES
-MARGIN_Y = (H - BH * BLOCK) // 2
-_STRIPS = [bytearray(SPAN) for _ in range(BW)]
 
 
-def block_runs(colors):
-    return [bytes((lo, hi)) * BLOCK for lo, hi in colors]
+def block_runs(colors, block=BLOCK):
+    return [bytes((lo, hi)) * block for lo, hi in colors]
 
 
-def paint_blocks(buf, cells, runs):
-    strips = _STRIPS
+_GRIDS = {}
+
+
+def _grid(block):
+    grid = _GRIDS.get(block)
+    if grid is not None:
+        return grid
+    bw = W // block
+    bh = H // block
+    step = block * 2
+    span = bh * step
+    bias = ((H - bh * block) // 2) << 1
+    grid = (bw, bh, span, step, bias, [bytearray(span) for _ in range(bw)])
+    _GRIDS[block] = grid
+    return grid
+
+
+def paint_blocks(buf, cells, runs, block=BLOCK):
+    bw, bh, span, step, bias, strips = _grid(block)
     offs = COL_OFF
-    bias = MARGIN_Y << 1
-    span = SPAN
-    step = BLOCK_BYTES
-    bw = BW
-    bh = BH
     for lx in range(bw):
         strip = strips[lx]
         pos = 0
         for ly in range(bh):
             strip[pos:pos + step] = runs[cells[ly * bw + lx]]
             pos += step
-        x0 = lx * BLOCK
-        for dx in range(BLOCK):
+        x0 = lx * block
+        for dx in range(block):
             offset = offs[x0 + dx] + bias
             buf[offset:offset + span] = strip
 
