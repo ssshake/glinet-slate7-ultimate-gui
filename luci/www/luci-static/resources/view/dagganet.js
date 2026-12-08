@@ -4,6 +4,7 @@
 'require ui';
 
 var PLAY = '/root/dagganet/lcd/play.sh';
+var MAX_CHARS = 1000;
 var STOP_BOTH =
 	'start-stop-daemon -K -p /var/run/dagganet-play.pid 2>/dev/null || true; ' +
 	'start-stop-daemon -K -p /var/run/dagganet-text.pid 2>/dev/null || true; ' +
@@ -16,10 +17,22 @@ var STOP_BOTH =
 	'sleep 1; ';
 
 var COLORS = [
-	{ id: 'CYN', label: 'Cyan', css: '#00ffff' },
-	{ id: 'MAG', label: 'Magenta', css: '#ff00ff' },
-	{ id: 'GRN', label: 'Green', css: '#00ff00' },
-	{ id: 'YEL', label: 'Yellow', css: '#ffff00' }
+	{ id: 'black', label: 'Black', css: '#000000' },
+	{ id: 'silver', label: 'Silver', css: '#c0c0c0' },
+	{ id: 'gray', label: 'Gray', css: '#808080' },
+	{ id: 'white', label: 'White', css: '#ffffff' },
+	{ id: 'maroon', label: 'Maroon', css: '#800000' },
+	{ id: 'red', label: 'Red', css: '#ff0000' },
+	{ id: 'purple', label: 'Purple', css: '#800080' },
+	{ id: 'fuchsia', label: 'Fuchsia', css: '#ff00ff' },
+	{ id: 'green', label: 'Green', css: '#008000' },
+	{ id: 'lime', label: 'Lime', css: '#00ff00' },
+	{ id: 'olive', label: 'Olive', css: '#808000' },
+	{ id: 'yellow', label: 'Yellow', css: '#ffff00' },
+	{ id: 'navy', label: 'Navy', css: '#000080' },
+	{ id: 'blue', label: 'Blue', css: '#0000ff' },
+	{ id: 'teal', label: 'Teal', css: '#008080' },
+	{ id: 'aqua', label: 'Aqua', css: '#00ffff' }
 ];
 
 return view.extend({
@@ -63,24 +76,28 @@ return view.extend({
 					seg.text = seg.input.value;
 				if (seg.select)
 					seg.color = seg.select.value;
+				if (seg.blinkBox)
+					seg.blink = !!seg.blinkBox.checked;
 			}
 		}
 
 		function paintPreview() {
-			var i, seg, text, color, any;
+			var i, seg, text, color, blinkOn, style, any;
 			while (preview.firstChild)
 				preview.removeChild(preview.firstChild);
 			any = false;
 			for (i = 0; i < segments.length; i++) {
 				seg = segments[i];
-				text = String(seg.input ? seg.input.value : (seg.text || ''));
-				color = String(seg.select ? seg.select.value : (seg.color || 'CYN'));
+				text = cleanText(seg.input ? seg.input.value : (seg.text || ''));
+				color = String(seg.select ? seg.select.value : (seg.color || 'aqua'));
+				blinkOn = seg.blinkBox ? seg.blinkBox.checked : !!seg.blink;
 				if (!text)
 					continue;
 				any = true;
-				preview.appendChild(E('span', {
-					'style': 'color:' + cssFor(color) + ';font-family:monospace;font-size:1.35em;font-weight:700;white-space:pre-wrap'
-				}, text.toUpperCase()));
+				style = 'color:' + cssFor(color) + ';font-family:monospace;font-size:1.35em;font-weight:700;white-space:pre-wrap';
+				if (blinkOn)
+					style += ';animation:dagganet-blink .84s linear infinite';
+				preview.appendChild(E('span', { 'style': style }, text.toUpperCase()));
 			}
 			if (!any)
 				preview.appendChild(E('span', { 'style': 'opacity:.55' }, _('Nothing to show yet.')));
@@ -102,14 +119,25 @@ return view.extend({
 				var select = E('select', {
 					'change': function() { paintPreview(); }
 				}, colorOptions(seg.color));
-				select.value = seg.color || 'CYN';
+				select.value = seg.color || 'aqua';
+				var blinkBox = E('input', {
+					'type': 'checkbox',
+					'style': 'width:1.1em;height:1.1em',
+					'change': function() { paintPreview(); }
+				});
+				blinkBox.checked = !!seg.blink;
 				seg.input = input;
 				seg.select = select;
+				seg.blinkBox = blinkBox;
 				list.appendChild(E('div', {
 					'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.4em;margin:.35em 0'
 				}, [
 					input,
 					select,
+					E('label', { 'style': 'display:inline-flex;align-items:center;gap:.3em;margin:0' }, [
+						blinkBox,
+						_('Blink')
+					]),
 					E('button', {
 						'class': 'btn cbi-button',
 						'type': 'button',
@@ -132,13 +160,10 @@ return view.extend({
 			if (ev && ev.preventDefault)
 				ev.preventDefault();
 			syncSegments();
-			if (segments.length >= 12) {
-				ui.addNotification(null, E('p', {}, _('Twelve segments is the maximum.')), 'error');
-				return;
-			}
 			segments.push({
 				color: COLORS[segments.length % COLORS.length].id,
-				text: ''
+				text: '',
+				blink: false
 			});
 			drawRows();
 		}
@@ -189,6 +214,7 @@ return view.extend({
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Marquee')),
 				E('p', {}, running ? _('A marquee is running.') : _('No marquee is running.')),
+				E('style', {}, '@keyframes dagganet-blink{0%,49%{opacity:1}50%,100%{opacity:0}}'),
 				E('p', {}, _('Each segment keeps one color. The preview is the segments joined together.')),
 				list,
 				E('div', { 'class': 'cbi-page-actions' }, [
@@ -200,7 +226,7 @@ return view.extend({
 				]),
 				E('p', {}, _('Preview')),
 				preview,
-				E('p', {}, _('Letters are drawn as capitals. A space in a segment is a gap. 80 characters in total.')),
+				E('p', {}, _('Letters are drawn as capitals. A space in a segment is a gap. Blink flashes that segment. %s characters in total.').format(MAX_CHARS)),
 				E('div', { 'class': 'cbi-page-actions' }, [
 					E('button', {
 						'class': 'btn cbi-button cbi-button-positive',
@@ -221,24 +247,26 @@ return view.extend({
 		var segments = this.segments || [];
 		var parts = [];
 		var total = 0;
-		var i, seg, text, color;
+		var i, seg, text, color, blinkOn;
 
 		for (i = 0; i < segments.length; i++) {
 			seg = segments[i];
-			text = String(seg.input ? seg.input.value : (seg.text || ''));
+			text = cleanText(seg.input ? seg.input.value : (seg.text || ''));
 			color = String(seg.select ? seg.select.value : (seg.color || ''));
+			blinkOn = seg.blinkBox ? seg.blinkBox.checked : !!seg.blink;
 			if (!text)
 				continue;
-			if (!/^(CYN|MAG|GRN|YEL)$/.test(color) || !/^[\x20-\x7e]+$/.test(text)) {
+			color = normalizeColor(color);
+			if (!color || !/^[\x20-\x7e]+$/.test(text)) {
 				ui.addNotification(null, E('p', {}, _('Use English keyboard characters in each segment.')), 'error');
 				return;
 			}
 			total += text.length;
-			parts.push(color + ':' + text);
+			parts.push((blinkOn ? color + '!' : color) + ':' + text);
 		}
 
-		if (!parts.length || total > 80) {
-			ui.addNotification(null, E('p', {}, _('Use 1 to 80 characters across the segments.')), 'error');
+		if (!parts.length || total > MAX_CHARS) {
+			ui.addNotification(null, E('p', {}, _('Use 1 to %s characters across the segments.').format(MAX_CHARS)), 'error');
 			return;
 		}
 
@@ -285,7 +313,7 @@ return view.extend({
 
 function parseSegments(raw) {
 	var text = String(raw || '').replace(/\s+$/g, '');
-	var lines, tagged, any, i, m;
+	var lines, tagged, any, i, m, color;
 
 	if (!text)
 		return defaultSegments();
@@ -294,26 +322,46 @@ function parseSegments(raw) {
 	tagged = [];
 	any = false;
 	for (i = 0; i < lines.length; i++) {
-		m = /^(CYN|MAG|GRN|YEL):(.*)$/.exec(lines[i]);
+		m = /^([A-Za-z]+)(!?):(.*)$/.exec(lines[i]);
 		if (!m)
 			continue;
+		color = normalizeColor(m[1]);
+		if (!color)
+			continue;
 		any = true;
-		if (tagged.length < 12)
-			tagged.push({ color: m[1], text: m[2] });
+		tagged.push({ color: color, text: m[3], blink: m[2] === '!' });
 	}
 	if (any)
 		return tagged.length ? tagged : defaultSegments();
 
-	return [{ color: 'CYN', text: text.replace(/[^\x20-\x7e]/g, '').slice(0, 80) }];
+	return [{ color: 'aqua', text: text.replace(/[^\x20-\x7e]/g, '').slice(0, MAX_CHARS) }];
 }
 
 function defaultSegments() {
 	return [
-		{ color: 'CYN', text: 'THE' },
-		{ color: 'MAG', text: 'OLD' },
-		{ color: 'GRN', text: 'NET' },
-		{ color: 'YEL', text: '.COM' }
+		{ color: 'aqua', text: 'THE' },
+		{ color: 'fuchsia', text: 'OLD' },
+		{ color: 'lime', text: 'NET' },
+		{ color: 'yellow', text: '.COM' }
 	];
+}
+
+function normalizeColor(id) {
+	var legacy = {
+		CYN: 'aqua',
+		MAG: 'fuchsia',
+		GRN: 'lime',
+		YEL: 'yellow',
+		grey: 'gray'
+	};
+	var i;
+	if (legacy[id])
+		return legacy[id];
+	for (i = 0; i < COLORS.length; i++) {
+		if (COLORS[i].id === id)
+			return id;
+	}
+	return '';
 }
 
 function colorOptions(selected) {
@@ -323,6 +371,10 @@ function colorOptions(selected) {
 			attrs.selected = 'selected';
 		return E('option', attrs, _(c.label));
 	});
+}
+
+function cleanText(value) {
+	return String(value == null ? '' : value).replace(/[\r\n]+/g, ' ');
 }
 
 function cssFor(id) {

@@ -7,6 +7,7 @@ FB_DEV="/dev/fb0"
 TOUCH_DEV="/dev/input/event0"
 STOP_FLAG="/tmp/mq_text_stop_$$"
 SPEED_US=35000
+MAX_CHARS=1000
 TMP="/tmp/mq_text_$$"
 WATCHER_PID=""
 
@@ -22,14 +23,27 @@ trap cleanup INT TERM EXIT
 [ -s "$TEXT_FILE" ] || exit 1
 
 mkdir -p "$TMP"
-dd if=/dev/zero bs=152 count=1 2>/dev/null > "$TMP/BLK"
-dd if=/dev/zero bs=20 count=1 2>/dev/null > "$TMP/BLK20"
-dd if=/dev/zero bs=16 count=1 2>/dev/null > "$TMP/BLK16"
-printf '\377\007\377\007\377\007\377\007\377\007\377\007\377\007\377\007' > "$TMP/CYN16"
-printf '\037\370\037\370\037\370\037\370\037\370\037\370\037\370\037\370' > "$TMP/MAG16"
-printf '\340\007\340\007\340\007\340\007\340\007\340\007\340\007\340\007' > "$TMP/GRN16"
-printf '\340\377\340\377\340\377\340\377\340\377\340\377\340\377\340\377' > "$TMP/YEL16"
-: > "$TMP/fwd"
+# 16-byte color rows as printf escapes. A slice is 20 black bytes, 7 rows, 20 black bytes.
+C_black='\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000'
+C_silver='\030\306\030\306\030\306\030\306\030\306\030\306\030\306\030\306'
+C_gray='\020\204\020\204\020\204\020\204\020\204\020\204\020\204\020\204'
+C_white='\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377'
+C_maroon='\000\200\000\200\000\200\000\200\000\200\000\200\000\200\000\200'
+C_red='\000\370\000\370\000\370\000\370\000\370\000\370\000\370\000\370'
+C_purple='\020\200\020\200\020\200\020\200\020\200\020\200\020\200\020\200'
+C_fuchsia='\037\370\037\370\037\370\037\370\037\370\037\370\037\370\037\370'
+C_green='\000\004\000\004\000\004\000\004\000\004\000\004\000\004\000\004'
+C_lime='\340\007\340\007\340\007\340\007\340\007\340\007\340\007\340\007'
+C_olive='\000\204\000\204\000\204\000\204\000\204\000\204\000\204\000\204'
+C_yellow='\340\377\340\377\340\377\340\377\340\377\340\377\340\377\340\377'
+C_navy='\020\000\020\000\020\000\020\000\020\000\020\000\020\000\020\000'
+C_blue='\037\000\037\000\037\000\037\000\037\000\037\000\037\000\037\000'
+C_teal='\020\004\020\004\020\004\020\004\020\004\020\004\020\004\020\004'
+C_aqua='\377\007\377\007\377\007\377\007\377\007\377\007\377\007\377\007'
+BLK16=$C_black
+BLK20='\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000'
+BLANK=$BLK20$BLK16$BLK16$BLK16$BLK16$BLK16$BLK16$BLK16$BLK20
+: > "$TMP/manifest"
 
 glyph() {
 	cols=""
@@ -104,108 +118,171 @@ glyph() {
 	"~") cols='0001000 0010000 0001000 0001000 0010000' ;;
 	*) return 1 ;;
 	esac
-	printf '%s\n' "$cols"
+	COLS=$cols
 }
 
-make_col() {
-	bits="$1"
-	row="$2"
-	cat "$TMP/BLK20" > "$TMP/tmp_col"
-	i=1
-	while [ "$i" -le 7 ]; do
-		b=$(printf '%s' "$bits" | cut -c"$i")
-		if [ "$b" = "1" ]; then
-			cat "$TMP/$row" >> "$TMP/tmp_col"
-		else
-			cat "$TMP/BLK16" >> "$TMP/tmp_col"
-		fi
-		i=$((i + 1))
-	done
-	cat "$TMP/BLK20" >> "$TMP/tmp_col"
+emit_blanks() {
+	printf '%s\n' "$1 1 $BLANK" >> "$TMP/manifest"
+	IDX=$((IDX + $1))
 }
 
-add_slice() {
+emit_col() {
+	local bits fmt rest n bit
+	bits=$1
+	fmt=$BLK20
+	rest=$bits
 	n=0
-	while [ "$n" -lt 6 ]; do
-		cat "$TMP/$1" >> "$TMP/fwd"
+	while [ "$n" -lt 7 ]; do
+		if [ -n "$rest" ]; then
+			bit=${rest%"${rest#?}"}
+			rest=${rest#?}
+		else
+			bit=0
+		fi
+		if [ "$bit" = 1 ]; then
+			fmt=$fmt$ROWESC
+		else
+			fmt=$fmt$BLK16
+		fi
 		n=$((n + 1))
-		IDX=$((IDX + 1))
 	done
+	fmt=$fmt$BLK20
+	if [ "$blink" -eq 1 ]; then
+		printf '%s\n' "6 0 $fmt" >> "$TMP/manifest"
+	else
+		printf '%s\n' "6 1 $fmt" >> "$TMP/manifest"
+	fi
+	IDX=$((IDX + 6))
 }
 
 draw_chars() {
-	text="$1"
-	row="$2"
-	pos=1
-	len=$(($(printf '%s' "$text" | wc -c)))
-	while [ "$pos" -le "$len" ]; do
-		ch=$(printf '%s' "$text" | cut -c"$pos")
-		pos=$((pos + 1))
+	local rest ch bits
+	rest=$1
+	while [ -n "$rest" ]; do
+		ch=${rest%"${rest#?}"}
+		rest=${rest#?}
 		if [ "$ch" = " " ]; then
-			add_slice BLK
-			add_slice BLK
+			emit_blanks 12
 			continue
 		fi
-		cols=$(glyph "$ch") || continue
-		for bits in $cols; do
-			make_col "$bits" "$row"
-			add_slice tmp_col
+		glyph "$ch" || continue
+		for bits in $COLS; do
+			emit_col "$bits"
 		done
-		add_slice BLK
+		emit_blanks 6
 	done
 }
 
-# One segment per line: COLOR:text  (CYN, MAG, GRN, or YEL).
-# A line with no known color prefix is drawn in cyan.
+# Reverse the manifest and expand it into a doubled strip. mode "off" blanks blinking slices.
+render_strip() {
+	local mode dest count rest flag fmt n line
+	mode=$1
+	dest=$2
+	awk '{ a[NR] = $0 } END { for (i = NR; i >= 1; i--) print a[i] }' "$TMP/manifest" > "$TMP/rev"
+	while IFS= read -r line; do
+		count=${line%% *}
+		rest=${line#* }
+		flag=${rest%% *}
+		fmt=${rest#* }
+		n=0
+		while [ "$n" -lt "$count" ]; do
+			if [ "$mode" = off ] && [ "$flag" = 0 ]; then
+				printf "$BLANK"
+			else
+				printf "$fmt"
+			fi
+			n=$((n + 1))
+		done
+	done < "$TMP/rev" > "$TMP/once"
+	cat "$TMP/once" "$TMP/once" > "$dest"
+}
+
+# One segment per line: COLOR:text, or COLOR!:text to blink.
+# COLOR is one of the 16 HTML colors. Older CYN MAG GRN YEL lines still load.
 IDX=0
 used=0
+any_blink=0
 while IFS= read -r line || [ -n "$line" ]; do
 	[ -n "$line" ] || continue
+	blink=0
 	color=${line%%:*}
+	case "$color" in
+	CYN) color=aqua ;;
+	CYN!) color=aqua! ;;
+	MAG) color=fuchsia ;;
+	MAG!) color=fuchsia! ;;
+	GRN) color=lime ;;
+	GRN!) color=lime! ;;
+	YEL) color=yellow ;;
+	YEL!) color=yellow! ;;
+	grey) color=gray ;;
+	grey!) color=gray! ;;
+	esac
+	case "$color" in
+	black!|silver!|gray!|white!|maroon!|red!|purple!|fuchsia!|green!|lime!|olive!|yellow!|navy!|blue!|teal!|aqua!)
+		blink=1
+		color=${color%!}
+		;;
+	esac
 	case "$line" in
 	*:*)
 		case "$color" in
-		CYN|MAG|GRN|YEL) text=${line#*:} ;;
+		black|silver|gray|white|maroon|red|purple|fuchsia|green|lime|olive|yellow|navy|blue|teal|aqua)
+			text=${line#*:}
+			;;
 		*)
 			text=$line
-			color=CYN
+			color=aqua
+			blink=0
 			;;
 		esac
 		;;
 	*)
 		text=$line
-		color=CYN
+		color=aqua
+		blink=0
 		;;
 	esac
 	text=$(printf '%s' "$text" | tr -cd '\40-\176' | tr 'a-z' 'A-Z')
 	[ -n "$text" ] || continue
 	n=$(($(printf '%s' "$text" | wc -c)))
-	room=$((80 - used))
+	room=$((MAX_CHARS - used))
 	[ "$room" -le 0 ] && break
 	if [ "$n" -gt "$room" ]; then
 		text=$(printf '%s' "$text" | cut -c1-"$room")
 		n=$room
 	fi
 	used=$((used + n))
-	draw_chars "$text" "${color}16"
+	case "$color" in
+	black) ROWESC=$C_black ;;
+	silver) ROWESC=$C_silver ;;
+	gray) ROWESC=$C_gray ;;
+	white) ROWESC=$C_white ;;
+	maroon) ROWESC=$C_maroon ;;
+	red) ROWESC=$C_red ;;
+	purple) ROWESC=$C_purple ;;
+	fuchsia) ROWESC=$C_fuchsia ;;
+	green) ROWESC=$C_green ;;
+	lime) ROWESC=$C_lime ;;
+	olive) ROWESC=$C_olive ;;
+	yellow) ROWESC=$C_yellow ;;
+	navy) ROWESC=$C_navy ;;
+	blue) ROWESC=$C_blue ;;
+	teal) ROWESC=$C_teal ;;
+	*) ROWESC=$C_aqua ;;
+	esac
+	[ "$blink" -eq 1 ] && any_blink=1
+	draw_chars "$text"
 done < "$TEXT_FILE"
 
 [ "$IDX" -gt 0 ] || exit 1
 
-pad=0
-while [ "$pad" -lt 48 ]; do
-	cat "$TMP/BLK" >> "$TMP/fwd"
-	IDX=$((IDX + 1))
-	pad=$((pad + 1))
-done
+emit_blanks 48
 
-: > "$TMP/once"
-i=$IDX
-while [ "$i" -gt 0 ]; do
-	i=$((i - 1))
-	dd if="$TMP/fwd" bs=152 skip="$i" count=1 >> "$TMP/once" 2>/dev/null
-done
-cat "$TMP/once" "$TMP/once" > "$TMP/strip"
+render_strip on "$TMP/strip"
+if [ "$any_blink" -eq 1 ]; then
+	render_strip off "$TMP/strip_off"
+fi
 
 /etc/init.d/gl_screen stop
 sleep 1
@@ -222,9 +299,22 @@ fi
 
 TOTAL=$IDX
 OFFSET=$TOTAL
+SHOW="$TMP/strip"
+phase=0
 while [ ! -f "$STOP_FLAG" ]; do
-	dd if="$TMP/strip" of="$FB_DEV" bs=152 skip="$OFFSET" count=284 2>/dev/null
+	dd if="$SHOW" of="$FB_DEV" bs=152 skip="$OFFSET" count=284 2>/dev/null
 	OFFSET=$((OFFSET - 2))
 	[ "$OFFSET" -le 0 ] && OFFSET=$TOTAL
+	if [ "$any_blink" -eq 1 ]; then
+		phase=$((phase + 1))
+		if [ "$phase" -ge 12 ]; then
+			phase=0
+			if [ "$SHOW" = "$TMP/strip" ]; then
+				SHOW="$TMP/strip_off"
+			else
+				SHOW="$TMP/strip"
+			fi
+		fi
+	fi
 	usleep "$SPEED_US" 2>/dev/null
 done
