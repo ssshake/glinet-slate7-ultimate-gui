@@ -9,8 +9,8 @@ var SYMBOLS = '☺☻▀▄█▌▐░▒▓■□▪▫▬▲►▼◄♫♪�
 var symbolNote = null;
 var piNote = null;
 var STOP_BOTH =
-	'start-stop-daemon -K -p /var/run/dagganet-play.pid 2>/dev/null || true; ' +
-	'start-stop-daemon -K -p /var/run/dagganet-text.pid 2>/dev/null || true; ' +
+	'start-stop-daemon -K -p /var/run/dagganet-play.pid >/dev/null 2>&1 || true; ' +
+	'start-stop-daemon -K -p /var/run/dagganet-text.pid >/dev/null 2>&1 || true; ' +
 	'pids=$(pgrep -f "/root/dagganet/lcd/play[.]sh" || true); ' +
 	'pids2=$(pgrep -f "/root/dagganet/lcd/text_marquee[.]sh" || true); ' +
 	'killpids=""; ' +
@@ -51,7 +51,7 @@ return view.extend({
 				'if [ -f /var/run/dagganet-fanhold.pid ] && kill -0 "$(cat /var/run/dagganet-fanhold.pid)" 2>/dev/null; then echo 1; else echo 0; fi; ' +
 				'cat /etc/dagganet-fan-pwm 2>/dev/null || true'
 			]).catch(function() { return { code: 1, stdout: '' }; }),
-			fs.exec('/bin/sh', [ '-c', 'cat /tmp/dagganet-marquee.txt 2>/dev/null || true' ]).catch(function() { return { stdout: '' }; })
+			fs.exec('/bin/sh', [ '-c', 'if [ -s /etc/dagganet-marquee.txt ]; then cat /etc/dagganet-marquee.txt; else cat /tmp/dagganet-marquee.txt 2>/dev/null; fi' ]).catch(function() { return { stdout: '' }; })
 		]);
 	},
 
@@ -213,12 +213,10 @@ return view.extend({
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('Dagganet')),
-			E('div', { 'class': 'cbi-map-descr' }, _('Marquee is %s.').format(PLAY)),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Marquee')),
 				E('p', {}, running ? _('A marquee is running.') : _('No marquee is running.')),
 				E('style', {}, '@keyframes dagganet-blink{0%,49%{opacity:1}50%,100%{opacity:0}}'),
-				E('p', {}, _('Each segment keeps one color. The preview is the segments joined together.')),
 				E('div', {
 					'style': 'display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.25em'
 				}, [
@@ -239,7 +237,6 @@ return view.extend({
 				]),
 				E('p', {}, _('Preview')),
 				preview,
-				E('p', {}, _('Letters are drawn as capitals. A space in a segment is a gap. Blink flashes that segment. %s characters in total.').format(MAX_CHARS)),
 				E('div', { 'class': 'cbi-page-actions' }, [
 					E('button', {
 						'class': 'btn cbi-button cbi-button-positive',
@@ -296,11 +293,12 @@ return view.extend({
 		}
 
 		return fs.exec('/bin/sh', [ '-c',
+			'printf \'%s\' "$1" > /etc/dagganet-marquee.txt; ' +
 			'printf \'%s\' "$1" > /tmp/dagganet-marquee.txt; ' + STOP_BOTH +
 			'sh -n /root/dagganet/lcd/text_marquee.sh || exit 1; ' +
 			'start-stop-daemon -S -b -m -p /var/run/dagganet-text.pid -x /bin/sh -- /root/dagganet/lcd/text_marquee.sh || exit 1; ' +
 			'sleep 1; ' +
-			'kill -0 "$(cat /var/run/dagganet-text.pid)" 2>/dev/null || { echo "text marquee exited"; exit 1; }',
+			'kill -0 "$(cat /var/run/dagganet-text.pid)" 2>/dev/null || { echo "text marquee exited"; cat /tmp/dagganet-marquee.err 2>/dev/null; exit 1; }',
 			'dagganet', parts.join('\n')
 		]).then(done);
 	},

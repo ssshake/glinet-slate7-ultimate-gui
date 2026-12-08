@@ -2,10 +2,12 @@
 # Byte-wise, so the symbol patterns below match the pasted UTF-8 bytes.
 LC_ALL=C
 export LC_ALL
-# Scroll whatever text was written to /tmp/dagganet-marquee.txt.
+# Scroll whatever text was written to /etc/dagganet-marquee.txt.
 # Same framebuffer layout as play.sh. Touch the screen, or kill this process, to stop.
 
-TEXT_FILE="/tmp/dagganet-marquee.txt"
+TEXT_FILE="/etc/dagganet-marquee.txt"
+[ -s "$TEXT_FILE" ] || TEXT_FILE="/tmp/dagganet-marquee.txt"
+[ -s "$TEXT_FILE" ] || { echo "marquee text file is empty" > /tmp/dagganet-marquee.err; exit 1; }
 FB_DEV="/dev/fb0"
 TOUCH_DEV="/dev/input/event0"
 STOP_FLAG="/tmp/mq_text_stop_$$"
@@ -22,8 +24,6 @@ cleanup() {
 	exit 0
 }
 trap cleanup INT TERM EXIT
-
-[ -s "$TEXT_FILE" ] || exit 1
 
 mkdir -p "$TMP"
 # 16-byte color rows as printf escapes. A slice is 20 black bytes, 7 rows, 20 black bytes.
@@ -316,7 +316,7 @@ while IFS= read -r line || [ -n "$line" ]; do
 	draw_chars "$text"
 done < "$TEXT_FILE"
 
-[ "$IDX" -gt 0 ] || exit 1
+[ "$IDX" -gt 0 ] || { echo "nothing to draw from $TEXT_FILE" > /tmp/dagganet-marquee.err; exit 1; }
 
 emit_blanks 48
 
