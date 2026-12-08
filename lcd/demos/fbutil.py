@@ -5,8 +5,10 @@
 
 import mmap
 import os
+import queue
 import signal
 import subprocess
+import sys
 import threading
 import time
 
@@ -133,5 +135,115 @@ def run(draw, fps=30):
                     stop.wait(delay)
             finally:
                 mm.close()
+    finally:
+        gl_screen("start")
+
+
+def prime_left_column():
+    # The marquee runs this once before any full-frame write. Without the
+    # flush, later writes leave the left column on the previous image.
+    with open(FB_DEV, "r+b") as fb:
+        mm = mmap.mmap(fb.fileno(), FB_BYTES)
+        mm[:] = BLANK
+        mm.flush()
+        mm.close()
+
+
+def _present(fd, buf):
+    data = memoryview(buf)
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+    except OSError:
+        pass
+    pos = 0
+    end = len(data)
+    while pos < end:
+        wrote = os.write(fd, data[pos:])
+        if wrote <= 0:
+            return
+        pos += wrote
+
+
+def play(draw, advance, step, fps=60):
+    # advance() moves the scene. draw(buf) only paints. Frames are written
+    # with a single full-buffer write while the next frame is drawn into the
+    # other buffer. A slow frame is not padded. An early frame waits out the
+    # rest of 1/fps.
+    interval = 1.0 / fps
+    stop = threading.Event()
+
+    def handle(signum, frame):
+        stop.set()
+
+    signal.signal(signal.SIGINT, handle)
+    signal.signal(signal.SIGTERM, handle)
+    try:
+        gl_screen("stop")
+        threading.Thread(target=watch_touch, args=(stop,), daemon=True).start()
+        stop.wait(1.0)
+        if stop.is_set():
+            return
+        prime_left_column()
+        advance()
+        buffers = (bytearray(FB_BYTES), bytearray(FB_BYTES))
+        jobs = queue.Queue(maxsize=1)
+        fd = os.open(FB_DEV, os.O_RDWR)
+
+        def writer():
+            while True:
+                item = jobs.get()
+                try:
+                    if item is None:
+                        return
+                    _present(fd, item)
+                except OSError as exc:
+                    sys.stderr.write("demo write failed: %s\n" % exc)
+                    stop.set()
+                finally:
+                    jobs.task_done()
+
+        threading.Thread(target=writer, daemon=True).start()
+        draw_i = 0
+        frames = 0
+        stamp = time.monotonic()
+        next_step = stamp + step
+        name = os.path.splitext(os.path.basename(sys.argv[0]))[0] or "demo"
+        rate_path = "/tmp/%s.fps" % name
+        try:
+            while not stop.is_set():
+                start = time.monotonic()
+                if start >= next_step:
+                    advance()
+                    next_step += step
+                    if next_step < start:
+                        next_step = start + step
+                buf = buffers[draw_i]
+                draw(buf)
+                jobs.join()
+                if stop.is_set():
+                    break
+                jobs.put(buf)
+                draw_i ^= 1
+                frames += 1
+                now = time.monotonic()
+                if now - stamp >= 2.0:
+                    rate = "%.1f\n" % (frames / (now - stamp))
+                    sys.stderr.write("%s %s fps\n" % (name, rate.strip()))
+                    sys.stderr.flush()
+                    try:
+                        with open(rate_path, "w") as handle:
+                            handle.write(rate)
+                    except OSError:
+                        pass
+                    frames = 0
+                    stamp = now
+                remain = interval - (now - start)
+                if remain > 0:
+                    stop.wait(remain)
+        finally:
+            jobs.join()
+            jobs.put(None)
+            jobs.join()
+            os.close(fd)
     finally:
         gl_screen("start")

@@ -25,7 +25,7 @@ def make_star(far):
     z = random.uniform(0.2, 1.0) if far else 1.0
     sx = int(CX + x / z * CX)
     sy = int(CY + y / z * CY)
-    return [x, y, z, sx, sy]
+    return [x, y, z, sx, sy, sx, sy]
 
 
 STARS = [make_star(True) for _ in range(COUNT)]
@@ -66,31 +66,43 @@ def streak(buf, x0, y0, x1, y1, lo, hi, plot):
             y += step_y
 
 
-def draw(buf, tick):
-    buf[:] = fbutil.BLANK
-    plot = fbutil.plot
-    shades = SHADES
-    last = LAST
-    white = WHITE
+def advance():
     width = fbutil.W
     height = fbutil.H
     cx = CX
     cy = CY
     for star in STARS:
-        x, y, z, px, py = star
+        x, y, z, sx, sy = star[0], star[1], star[2], star[3], star[4]
         z -= 0.008 + (1.0 - z) * 0.018
         if z <= 0.05:
             star[:] = make_star(False)
             continue
-        sx = int(cx + x / z * cx)
-        sy = int(cy + y / z * cy)
-        if sx < -2 or sy < -2 or sx >= width + 2 or sy >= height + 2:
+        nsx = int(cx + x / z * cx)
+        nsy = int(cy + y / z * cy)
+        if nsx < -2 or nsy < -2 or nsx >= width + 2 or nsy >= height + 2:
             star[:] = make_star(False)
             continue
         star[2] = z
-        star[3] = sx
-        star[4] = sy
+        star[3] = nsx
+        star[4] = nsy
+        star[5] = sx
+        star[6] = sy
+
+
+def draw(buf):
+    buf[:] = fbutil.BLANK
+    plot = fbutil.plot
+    shades = SHADES
+    last = LAST
+    white = WHITE
+    for star in STARS:
+        z = star[2]
+        sx, sy, px, py = star[3], star[4], star[5], star[6]
         shade = int((1.0 - z) * (1.0 - z) * last)
+        if shade < 0:
+            shade = 0
+        elif shade > last:
+            shade = last
         lo, hi = shades[shade]
         if z > 0.62:
             plot(buf, sx, sy, lo, hi)
@@ -106,4 +118,4 @@ def draw(buf, tick):
 
 
 if __name__ == "__main__":
-    fbutil.run(draw, fps=30)
+    fbutil.play(draw, advance, step=1.0 / 30.0)
