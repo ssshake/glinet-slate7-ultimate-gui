@@ -7,6 +7,7 @@ var PLAY = '/root/dagganet/lcd/play.sh';
 var MAX_CHARS = 1000;
 var SYMBOLS = '☺☻▀▄█▌▐░▒▓■□▪▫▬▲►▼◄♫♪↑●♦';
 var symbolNote = null;
+var piNote = null;
 var STOP_BOTH =
 	'start-stop-daemon -K -p /var/run/dagganet-play.pid 2>/dev/null || true; ' +
 	'start-stop-daemon -K -p /var/run/dagganet-text.pid 2>/dev/null || true; ' +
@@ -251,7 +252,19 @@ return view.extend({
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Fan'))
-			].concat(fanBody))
+			].concat(fanBody)),
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('Admin')),
+				E('p', {}, _('Soft shutdown of the Raspberry Pi at 10.0.4.2.')),
+				E('div', { 'class': 'cbi-page-actions' }, [
+					E('button', {
+						'class': 'btn cbi-button cbi-button-remove',
+						'type': 'button',
+						'click': ui.createHandlerFn(this, 'poweroffPi')
+					}, _('Shut down Pi'))
+				]),
+				piNote = E('p', { 'style': 'min-height:1.4em;margin:.4em 0 0' }, '')
+			])
 		]);
 	},
 
@@ -316,6 +329,25 @@ return view.extend({
 
 	stockFan: function() {
 		return fs.exec('/bin/sh', [ '/root/dagganet/fan/fan_override.sh', 'stock' ]).then(done);
+	},
+
+	poweroffPi: function() {
+		if (!window.confirm(_('Shut down the Raspberry Pi at 10.0.4.2?')))
+			return;
+		if (piNote)
+			piNote.textContent = _('Sending shutdown...');
+		return fs.exec('/bin/sh', [ '/root/dagganet/pi/shutdown.sh' ]).then(function(res) {
+			var msg = String(res.stdout || res.stderr || '').trim();
+			if (!piNote)
+				return;
+			if (res.code !== 0)
+				piNote.textContent = msg || _('Shutdown failed.');
+			else
+				piNote.textContent = _('Shutdown sent to 10.0.4.2.');
+		}).catch(function() {
+			if (piNote)
+				piNote.textContent = _('No reply from the router. On the router, run: cat /tmp/dagganet-pi-shutdown.log');
+		});
 	},
 
 	handleSaveApply: null,

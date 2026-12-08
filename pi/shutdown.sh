@@ -1,0 +1,63 @@
+#!/bin/sh
+# Soft-shutdown the Raspberry Pi.
+# The page runs this without a login shell, so HOME and PATH are set here.
+# The Pi account needs this router's SSH key, and sudo must not ask for a password.
+PI_HOST=10.0.4.2
+PI_USER=pi
+LOG=/tmp/dagganet-pi-shutdown.log
+
+export HOME=/root
+export USER=root
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+cd /root || exit 1
+
+SSH=/usr/bin/ssh
+[ -x "$SSH" ] || SSH=ssh
+
+ident=""
+for f in /root/.ssh/id_dropbear /root/.ssh/id_ed25519 /root/.ssh/id_rsa; do
+	if [ -f "$f" ]; then
+		ident="-i $f"
+		break
+	fi
+done
+
+{
+	echo "home=$HOME"
+	id
+	echo "ssh=$SSH"
+	echo "ident=$ident"
+	ls -l /root/.ssh 2>&1
+} > "$LOG"
+
+run_ssh() {
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 20 "$@"
+	else
+		"$@"
+	fi
+}
+
+if "$SSH" -V 2>&1 | grep -qi dropbear; then
+	# shellcheck disable=SC2086
+	err=$(run_ssh "$SSH" -y -y $ident "$PI_USER@$PI_HOST" sudo -n poweroff </dev/null 2>&1)
+else
+	# shellcheck disable=SC2086
+	err=$(run_ssh "$SSH" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new $ident "$PI_USER@$PI_HOST" sudo -n poweroff </dev/null 2>&1)
+fi
+status=$?
+printf '%s\n' "$err"
+printf '%s\n' "$err" >> "$LOG"
+echo "status=$status" >> "$LOG"
+
+case "$err" in
+*[Pp]ermission*denied*|*refused*|*timed*out*|*No*route*|*unreachable*|*Could*not*resolve*|*not*found*|*password*required*|*Bad*|*Usage*)
+	exit 1
+	;;
+esac
+
+# poweroff often drops the SSH session, which comes back as 255.
+if [ "$status" -eq 0 ] || [ "$status" -eq 255 ]; then
+	exit 0
+fi
+exit "$status"
