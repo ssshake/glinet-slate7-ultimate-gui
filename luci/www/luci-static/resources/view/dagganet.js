@@ -6,6 +6,7 @@
 var PLAY = '/root/dagganet/lcd/play.sh';
 var MAX_CHARS = 1000;
 var SYMBOLS = '☺☻▀▄█▌▐░▒▓■□▪▫▬▲►▼◄♫♪↑●♦';
+var symbolNote = null;
 var STOP_BOTH =
 	'start-stop-daemon -K -p /var/run/dagganet-play.pid 2>/dev/null || true; ' +
 	'start-stop-daemon -K -p /var/run/dagganet-text.pid 2>/dev/null || true; ' +
@@ -421,9 +422,13 @@ function symbolBar() {
 		sym = SYMBOLS.charAt(i);
 		buttons.push(symbolButton(sym));
 	}
-	return E('div', {
-		'style': 'display:grid;grid-template-columns:repeat(4, 2.4em);gap:.35em'
-	}, buttons);
+	symbolNote = E('p', { 'style': 'min-height:1.4em;margin:.45em 0 0' }, '');
+	return E('div', {}, [
+		E('div', {
+			'style': 'display:grid;grid-template-columns:repeat(4, 2.4em);gap:.35em'
+		}, buttons),
+		symbolNote
+	]);
 }
 
 function symbolButton(sym) {
@@ -441,10 +446,11 @@ function symbolButton(sym) {
 
 function copySymbol(sym) {
 	var finish = function(ok) {
-		if (ok)
-			ui.addNotification(null, E('p', {}, _('Copied. Paste it into a segment.')), 'info');
-		else
-			ui.addNotification(null, E('p', {}, _('Could not copy that symbol.')), 'error');
+		if (!symbolNote)
+			return;
+		symbolNote.textContent = ok
+			? _('Copied. Paste it into a segment.')
+			: _('Could not copy that symbol.');
 	};
 	if (navigator.clipboard && navigator.clipboard.writeText) {
 		navigator.clipboard.writeText(sym).then(function() {
