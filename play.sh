@@ -19,7 +19,10 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 rm -f "$STOP_FLAG"
+
+# Stop gl_screen and wait 1s so procd finishes terminating the UI daemon cleanly
 /etc/init.d/gl_screen stop
+sleep 1
 
 # Background watcher: waits for 16 bytes from touchscreen, then creates STOP_FLAG
 if [ -e "$TOUCH_DEV" ]; then
