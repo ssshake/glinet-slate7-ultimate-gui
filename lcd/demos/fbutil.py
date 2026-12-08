@@ -207,6 +207,7 @@ def play(draw, advance, step, fps=60):
         frames = 0
         stamp = time.monotonic()
         next_step = stamp + step
+        debug = "--debug" in sys.argv
         name = os.path.splitext(os.path.basename(sys.argv[0]))[0] or "demo"
         rate_path = "/tmp/%s.fps" % name
         try:
@@ -226,7 +227,7 @@ def play(draw, advance, step, fps=60):
                 draw_i ^= 1
                 frames += 1
                 now = time.monotonic()
-                if now - stamp >= 2.0:
+                if debug and now - stamp >= 2.0:
                     rate = "%.1f\n" % (frames / (now - stamp))
                     sys.stderr.write("%s %s fps\n" % (name, rate.strip()))
                     sys.stderr.flush()

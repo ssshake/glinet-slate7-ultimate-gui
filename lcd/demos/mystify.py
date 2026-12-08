@@ -157,4 +157,4 @@ def draw(buf):
 
 
 if __name__ == "__main__":
-    fbutil.play(draw, advance, step=1.0 / 20.0)
+    fbutil.play(draw, advance, step=1.0 / 20.0, fps=30)
