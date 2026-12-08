@@ -8,6 +8,28 @@ var MAX_CHARS = 1000;
 var SYMBOLS = '☺☻▀▄█▌▐░▒▓■□▪▫▬▲►▼◄♫♪↑●♦';
 var symbolNote = null;
 var piNote = null;
+var DEMOS = [
+	{ id: 'starfield', label: 'Starfield' },
+	{ id: 'matrix', label: 'Matrix' },
+	{ id: 'plasma', label: 'Plasma' },
+	{ id: 'fire', label: 'Fire' },
+	{ id: 'tunnel', label: 'Tunnel' },
+	{ id: 'mystify', label: 'Mystify' }
+];
+var SHOWS = [
+	{ id: 'marquee', label: 'Built-in marquee' },
+	{ id: 'text', label: 'Text marquee' }
+].concat(DEMOS);
+var STOP_DEMOS = (function() {
+	var s = '';
+	var i, id;
+	for (i = 0; i < DEMOS.length; i++) {
+		id = DEMOS[i].id;
+		s += 'pids=$(pgrep -f "/root/dagganet/lcd/demos/' + id + '[.]py" || true); ' +
+			'for p in $pids; do [ "$p" = "$$" ] || kill $p 2>/dev/null || true; done; ';
+	}
+	return s + 'rm -f /var/run/dagganet-demo.pid; ';
+})();
 var STOP_BOTH =
 	'start-stop-daemon -K -p /var/run/dagganet-play.pid >/dev/null 2>&1 || true; ' +
 	'start-stop-daemon -K -p /var/run/dagganet-text.pid >/dev/null 2>&1 || true; ' +
@@ -17,6 +39,7 @@ var STOP_BOTH =
 	'for p in $pids $pids2; do [ "$p" = "$$" ] || killpids="$killpids $p"; done; ' +
 	'[ -n "$killpids" ] && kill $killpids 2>/dev/null || true; ' +
 	'rm -f /var/run/dagganet-play.pid /var/run/dagganet-text.pid; ' +
+	STOP_DEMOS +
 	'sleep 1; ';
 
 var COLORS = [
@@ -51,7 +74,16 @@ return view.extend({
 				'if [ -f /var/run/dagganet-fanhold.pid ] && kill -0 "$(cat /var/run/dagganet-fanhold.pid)" 2>/dev/null; then echo 1; else echo 0; fi; ' +
 				'cat /etc/dagganet-fan-pwm 2>/dev/null || true'
 			]).catch(function() { return { code: 1, stdout: '' }; }),
-			fs.exec('/bin/sh', [ '-c', 'if [ -s /etc/dagganet-marquee.txt ]; then cat /etc/dagganet-marquee.txt; else cat /tmp/dagganet-marquee.txt 2>/dev/null; fi' ]).catch(function() { return { stdout: '' }; })
+			fs.exec('/bin/sh', [ '-c', 'if [ -s /etc/dagganet-marquee.txt ]; then cat /etc/dagganet-marquee.txt; else cat /tmp/dagganet-marquee.txt 2>/dev/null; fi' ]).catch(function() { return { stdout: '' }; }),
+			fs.exec('/bin/sh', [ '-c',
+				'if [ -f /var/run/dagganet-idle.pid ] && kill -0 "$(cat /var/run/dagganet-idle.pid)" 2>/dev/null; then echo 1; else echo 0; fi; ' +
+				'if [ -f /etc/dagganet-idle.conf ]; then cat /etc/dagganet-idle.conf; fi; ' +
+				'echo __DEMO__; ' +
+				'found=none; ' +
+				'for id in starfield matrix plasma fire tunnel mystify; do ' +
+				'if pgrep -f "/root/dagganet/lcd/demos/${id}[.]py" >/dev/null; then found=$id; break; fi; ' +
+				'done; echo "$found"'
+			]).catch(function() { return { stdout: '0\n__DEMO__\nnone' }; })
 		]);
 	},
 
@@ -64,6 +96,7 @@ return view.extend({
 		var override = fan[2] === '1';
 		var speedInput = fanInput(fan[3] || duty || '0');
 		var segments = parseSegments(res[2] && res[2].stdout);
+		var idle = parseIdle(res[3] && res[3].stdout);
 		var list = E('div', {});
 		var preview = E('div', {
 			'style': 'background:#111;color:#eee;padding:.55em .7em;min-height:2.4em;border-radius:4px;white-space:pre-wrap;line-height:1.4'
@@ -188,6 +221,83 @@ return view.extend({
 		else
 			stopAttrs.disabled = 'disabled';
 
+		var demoRows = DEMOS.map(function(demo) {
+			var on = idle.demo === demo.id;
+			var loadAttrs = {
+				'class': 'btn cbi-button cbi-button-apply',
+				'type': 'button',
+				'click': ui.createHandlerFn(self, function() {
+					return this.loadDemo(demo.id);
+				})
+			};
+			var haltAttrs = {
+				'class': 'btn cbi-button cbi-button-remove',
+				'type': 'button',
+				'click': ui.createHandlerFn(self, function() {
+					return this.stopDemo(demo.id);
+				})
+			};
+			if (on)
+				loadAttrs.disabled = 'disabled';
+			else
+				haltAttrs.disabled = 'disabled';
+			return E('div', {
+				'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.5em;margin:.35em 0'
+			}, [
+				E('span', { 'style': 'min-width:7em' }, _(demo.label)),
+				E('button', loadAttrs, _('Load')),
+				E('button', haltAttrs, _('Stop'))
+			]);
+		});
+
+		var idleEnable = E('input', {
+			'type': 'checkbox',
+			'style': 'width:1.1em;height:1.1em'
+		});
+		idleEnable.checked = idle.conf.enabled === '1';
+		var idleMinutes = fanInput(idle.conf.minutes || '1');
+		var showValue = idle.conf.mode === 'cycle' ? 'cycle' : (idle.conf.show || 'marquee');
+		var showSelect = E('select', {
+			'change': function() { syncIdleMode(); }
+		}, showChoices(showValue));
+		showSelect.value = showValue;
+		var picked = {};
+		String(idle.conf.cycle || 'marquee,starfield,matrix,plasma,fire,tunnel,mystify').split(',').forEach(function(id) {
+			picked[id] = true;
+		});
+		var cycleBoxes = SHOWS.map(function(item) {
+			var box = E('input', {
+				'type': 'checkbox',
+				'style': 'width:1.1em;height:1.1em'
+			});
+			box.checked = !!picked[item.id];
+			return { id: item.id, box: box };
+		});
+		var cycleRow = E('div', {}, cycleBoxes.map(function(item) {
+			var label = '';
+			var i;
+			for (i = 0; i < SHOWS.length; i++) {
+				if (SHOWS[i].id === item.id)
+					label = SHOWS[i].label;
+			}
+			return E('label', {
+				'style': 'display:inline-flex;align-items:center;gap:.3em;margin:.25em .8em .25em 0'
+			}, [
+				item.box,
+				_(label)
+			]);
+		}));
+
+		var cycleField = E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Cycle list')),
+			E('div', { 'class': 'cbi-value-field' }, [ cycleRow ])
+		]);
+
+		function syncIdleMode() {
+			cycleField.style.display = showSelect.value === 'cycle' ? '' : 'none';
+		}
+		syncIdleMode();
+
 		var fanBody = [
 			E('p', {}, override
 				? _('Override is holding the fan at the duty below. gl_fan is stopped.')
@@ -245,6 +355,42 @@ return view.extend({
 					}, _('Play')),
 					E('button', startAttrs, _('Built-in')),
 					E('button', stopAttrs, _('Stop'))
+				])
+			]),
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('Demos')),
+				E('p', {}, idle.demo === 'none'
+					? _('No demo is on the screen.')
+					: _('%s is on the screen.').format(demoLabel(idle.demo))),
+				E('div', {}, demoRows)
+			]),
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('Idle screensaver')),
+				E('p', {}, idle.running
+					? _('The idle screensaver is enabled.')
+					: _('The idle screensaver is off.')),
+				E('p', {}, _('After the screen is left alone, show a marquee, one demo, or rotate a list. Each item in the list stays up for one minute. A touch brings the normal screen back and the timer starts again.')),
+				field(_('Enable'), E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:0' }, [
+					idleEnable,
+					_('Run while the screen is idle')
+				])),
+				field(_('Timeout (minutes)'), idleMinutes),
+				field(_('Show'), showSelect),
+				cycleField,
+				E('div', { 'class': 'cbi-page-actions' }, [
+					E('button', {
+						'class': 'btn cbi-button cbi-button-positive',
+						'type': 'button',
+						'click': ui.createHandlerFn(self, function() {
+							var chosen = [];
+							var i;
+							for (i = 0; i < cycleBoxes.length; i++) {
+								if (cycleBoxes[i].box.checked)
+									chosen.push(cycleBoxes[i].id);
+							}
+							return this.saveIdle(idleEnable.checked, idleMinutes.value, showSelect.value, chosen);
+						})
+					}, _('Save'))
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
@@ -316,6 +462,77 @@ return view.extend({
 		return fs.exec('/bin/sh', [ '-c', STOP_BOTH ]).then(done);
 	},
 
+	loadDemo: function(id) {
+		if (!demoKnown(id))
+			return;
+		return fs.exec('/bin/sh', [ '-c',
+			STOP_BOTH +
+			'py=$(command -v python3) || { echo "python3 is not installed"; exit 1; }; ' +
+			'start-stop-daemon -S -b -m -p /var/run/dagganet-demo.pid -x "$py" -- /root/dagganet/lcd/demos/' + id + '.py || exit 1; ' +
+			'sleep 1; ' +
+			'kill -0 "$(cat /var/run/dagganet-demo.pid)" 2>/dev/null || { echo "demo exited"; exit 1; }'
+		]).then(done);
+	},
+
+	stopDemo: function(id) {
+		if (!demoKnown(id))
+			return;
+		return fs.exec('/bin/sh', [ '-c',
+			'pids=$(pgrep -f "/root/dagganet/lcd/demos/' + id + '[.]py" || true); ' +
+			'for p in $pids; do [ "$p" = "$$" ] || kill $p 2>/dev/null || true; done; ' +
+			'rm -f /var/run/dagganet-demo.pid; sleep 1'
+		]).then(done);
+	},
+
+	saveIdle: function(enabled, minutes, show, cycle) {
+		var mins = String(minutes == null ? '' : minutes).trim();
+		var mode, single, list, i;
+		if (!/^\d{1,4}$/.test(mins) || Number(mins) < 1 || Number(mins) > 1440) {
+			ui.addNotification(null, E('p', {}, _('Enter a timeout from 1 to 1440 minutes.')), 'error');
+			return;
+		}
+		if (show === 'cycle') {
+			mode = 'cycle';
+			single = 'marquee';
+			list = [];
+			for (i = 0; i < cycle.length; i++) {
+				if (showKnown(cycle[i]))
+					list.push(cycle[i]);
+			}
+			if (!list.length) {
+				ui.addNotification(null, E('p', {}, _('Pick at least one item to cycle.')), 'error');
+				return;
+			}
+		} else if (showKnown(show)) {
+			mode = 'single';
+			single = show;
+			list = cycle;
+		} else {
+			ui.addNotification(null, E('p', {}, _('Choose what the idle screen should show.')), 'error');
+			return;
+		}
+		return fs.exec('/bin/sh', [ '-c',
+			'printf "%s\\n" ' +
+			'"enabled=$1" "minutes=$2" "mode=$3" "show=$4" "cycle=$5" > /etc/dagganet-idle.conf || exit 1; ' +
+			'start-stop-daemon -K -p /var/run/dagganet-idle.pid >/dev/null 2>&1 || true; ' +
+			'pids=$(pgrep -f "/root/dagganet/lcd/idle_daemon[.]sh" || true); ' +
+			'for p in $pids; do [ "$p" = "$$" ] || kill $p 2>/dev/null || true; done; ' +
+			'rm -f /var/run/dagganet-idle.pid; ' +
+			'sleep 1; ' +
+			'if [ "$1" = 1 ]; then ' +
+			'start-stop-daemon -S -b -m -p /var/run/dagganet-idle.pid -x /bin/sh -- /root/dagganet/lcd/idle_daemon.sh || exit 1; ' +
+			'sleep 1; ' +
+			'kill -0 "$(cat /var/run/dagganet-idle.pid)" 2>/dev/null || { echo "idle screensaver exited"; exit 1; }; ' +
+			'fi',
+			'dagganet',
+			enabled ? '1' : '0',
+			mins,
+			mode,
+			single,
+			(list || []).join(',')
+		]).then(done);
+	},
+
 	setFanSpeed: function(speed) {
 		speed = String(speed == null ? '' : speed).trim();
 		if (!/^\d{1,3}$/.test(speed) || Number(speed) > 255) {
@@ -352,6 +569,66 @@ return view.extend({
 	handleSave: null,
 	handleReset: null
 });
+
+function parseIdle(stdout) {
+	var text = String(stdout || '');
+	var parts = text.split('__DEMO__');
+	var head = String(parts[0] || '').split('\n');
+	var conf = {};
+	var i, line, eq, demo;
+	for (i = 1; i < head.length; i++) {
+		line = head[i];
+		eq = line.indexOf('=');
+		if (eq > 0)
+			conf[line.slice(0, eq)] = line.slice(eq + 1).replace(/\r/g, '').trim();
+	}
+	demo = String(parts[1] || 'none').trim().split('\n')[0] || 'none';
+	if (!demoKnown(demo))
+		demo = 'none';
+	return {
+		running: head[0].trim() === '1',
+		conf: conf,
+		demo: demo
+	};
+}
+
+function showChoices(selected) {
+	var options = SHOWS.map(function(item) {
+		var attrs = { 'value': item.id };
+		if (item.id === selected)
+			attrs.selected = 'selected';
+		return E('option', attrs, _(item.label));
+	});
+	options.push(E('option', selected === 'cycle' ? { 'value': 'cycle', 'selected': 'selected' } : { 'value': 'cycle' }, _('Cycle through a list')));
+	return options;
+}
+
+function demoKnown(id) {
+	var i;
+	for (i = 0; i < DEMOS.length; i++) {
+		if (DEMOS[i].id === id)
+			return true;
+	}
+	return false;
+}
+
+function showKnown(id) {
+	var i;
+	for (i = 0; i < SHOWS.length; i++) {
+		if (SHOWS[i].id === id)
+			return true;
+	}
+	return false;
+}
+
+function demoLabel(id) {
+	var i;
+	for (i = 0; i < DEMOS.length; i++) {
+		if (DEMOS[i].id === id)
+			return DEMOS[i].label;
+	}
+	return id;
+}
 
 function parseSegments(raw) {
 	var text = String(raw || '').replace(/\s+$/g, '');
