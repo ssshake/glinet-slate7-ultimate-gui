@@ -1,4 +1,7 @@
 #!/bin/sh
+# Byte-wise, so the symbol patterns below match the pasted UTF-8 bytes.
+LC_ALL=C
+export LC_ALL
 # Scroll whatever text was written to /tmp/dagganet-marquee.txt.
 # Same framebuffer layout as play.sh. Touch the screen, or kill this process, to stop.
 
@@ -43,6 +46,7 @@ C_aqua='\377\007\377\007\377\007\377\007\377\007\377\007\377\007\377\007'
 BLK16=$C_black
 BLK20='\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000'
 BLANK=$BLK20$BLK16$BLK16$BLK16$BLK16$BLK16$BLK16$BLK16$BLK20
+E2=$(printf '\342')
 : > "$TMP/manifest"
 
 glyph() {
@@ -121,6 +125,39 @@ glyph() {
 	COLS=$cols
 }
 
+# Three-byte UTF-8 symbols. Bit 1 in each column is the top row.
+glyph_sym() {
+	cols=""
+	case "$1" in
+	'☺') cols='0111110 1000001 1010011 1000011 1010011 1000001 0111110' ;;
+	'☻') cols='0111110 1101111 1111101 1101101 1111101 1101111 0111110' ;;
+	'▀') cols='1111000 1111000 1111000 1111000 1111000' ;;
+	'▄') cols='0001111 0001111 0001111 0001111 0001111' ;;
+	'█') cols='1111111 1111111 1111111 1111111 1111111' ;;
+	'▌') cols='1111111 1111111 1111111 0000000 0000000' ;;
+	'▐') cols='0000000 0000000 1111111 1111111 1111111' ;;
+	'░') cols='1010101 0101010 1010101 0101010 1010101' ;;
+	'▒') cols='1110111 0101000 1110111 0001010 1111111' ;;
+	'▓') cols='1111111 1011111 1110111 1111101 1111111' ;;
+	'■') cols='0111110 0111110 0111110 0111110 0111110' ;;
+	'□') cols='1111111 1000001 1000001 1000001 1111111' ;;
+	'▪') cols='0000000 0011100 0011100 0011100 0000000' ;;
+	'▫') cols='0000000 0011100 0010100 0011100 0000000' ;;
+	'▬') cols='0011100 0011100 0011100 0011100 0011100' ;;
+	'▲') cols='0011110 0111110 1111110 0111110 0011110' ;;
+	'►') cols='1111111 0111110 0011100 0001000 0000000' ;;
+	'▼') cols='0111100 0111110 0111111 0111110 0111100' ;;
+	'◄') cols='0000000 0001000 0011100 0111110 1111111' ;;
+	'♫') cols='1111100 0100110 0011100 0100000 1110000' ;;
+	'♪') cols='0000100 0000110 0011100 1100000 1110000' ;;
+	'↑') cols='0010000 0110000 1111111 0110000 0010000' ;;
+	'●') cols='0011100 0111110 1111111 1111111 1111111 0111110 0011100' ;;
+	'♦') cols='0001000 0011100 0111110 1111111 0111110 0011100 0001000' ;;
+	*) return 1 ;;
+	esac
+	COLS=$cols
+}
+
 emit_blanks() {
 	printf '%s\n' "$1 1 $BLANK" >> "$TMP/manifest"
 	IDX=$((IDX + $1))
@@ -156,20 +193,31 @@ emit_col() {
 }
 
 draw_chars() {
-	local rest ch bits
+	local rest ch bits b2 b3
 	rest=$1
 	while [ -n "$rest" ]; do
+		[ "$used" -ge "$MAX_CHARS" ] && return
 		ch=${rest%"${rest#?}"}
 		rest=${rest#?}
 		if [ "$ch" = " " ]; then
 			emit_blanks 12
+			used=$((used + 1))
 			continue
 		fi
-		glyph "$ch" || continue
+		if [ "$ch" = "$E2" ]; then
+			b2=${rest%"${rest#?}"}
+			rest=${rest#?}
+			b3=${rest%"${rest#?}"}
+			rest=${rest#?}
+			glyph_sym "$ch$b2$b3" || continue
+		else
+			glyph "$ch" || continue
+		fi
 		for bits in $COLS; do
 			emit_col "$bits"
 		done
 		emit_blanks 6
+		used=$((used + 1))
 	done
 }
 
@@ -243,16 +291,9 @@ while IFS= read -r line || [ -n "$line" ]; do
 		blink=0
 		;;
 	esac
-	text=$(printf '%s' "$text" | tr -cd '\40-\176' | tr 'a-z' 'A-Z')
+	text=$(printf '%s' "$text" | tr 'a-z' 'A-Z')
 	[ -n "$text" ] || continue
-	n=$(($(printf '%s' "$text" | wc -c)))
-	room=$((MAX_CHARS - used))
-	[ "$room" -le 0 ] && break
-	if [ "$n" -gt "$room" ]; then
-		text=$(printf '%s' "$text" | cut -c1-"$room")
-		n=$room
-	fi
-	used=$((used + n))
+	[ "$used" -ge "$MAX_CHARS" ] && break
 	case "$color" in
 	black) ROWESC=$C_black ;;
 	silver) ROWESC=$C_silver ;;

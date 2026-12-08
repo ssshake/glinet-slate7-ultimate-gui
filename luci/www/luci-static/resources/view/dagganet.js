@@ -5,6 +5,7 @@
 
 var PLAY = '/root/dagganet/lcd/play.sh';
 var MAX_CHARS = 1000;
+var SYMBOLS = '☺☻▀▄█▌▐░▒▓■□▪▫▬▲►▼◄♫♪↑●♦';
 var STOP_BOTH =
 	'start-stop-daemon -K -p /var/run/dagganet-play.pid 2>/dev/null || true; ' +
 	'start-stop-daemon -K -p /var/run/dagganet-text.pid 2>/dev/null || true; ' +
@@ -216,13 +217,23 @@ return view.extend({
 				E('p', {}, running ? _('A marquee is running.') : _('No marquee is running.')),
 				E('style', {}, '@keyframes dagganet-blink{0%,49%{opacity:1}50%,100%{opacity:0}}'),
 				E('p', {}, _('Each segment keeps one color. The preview is the segments joined together.')),
-				list,
-				E('div', { 'class': 'cbi-page-actions' }, [
-					E('button', {
-						'class': 'btn cbi-button',
-						'type': 'button',
-						'click': addSegment
-					}, _('Add segment'))
+				E('div', {
+					'style': 'display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.25em'
+				}, [
+					E('div', { 'style': 'flex:1 1 22em;min-width:16em' }, [
+						list,
+						E('div', { 'class': 'cbi-page-actions' }, [
+							E('button', {
+								'class': 'btn cbi-button',
+								'type': 'button',
+								'click': addSegment
+							}, _('Add segment'))
+						])
+					]),
+					E('div', {}, [
+						E('p', {}, _('Click a symbol to copy it, then paste it into a segment.')),
+						symbolBar()
+					])
 				]),
 				E('p', {}, _('Preview')),
 				preview,
@@ -257,8 +268,8 @@ return view.extend({
 			if (!text)
 				continue;
 			color = normalizeColor(color);
-			if (!color || !/^[\x20-\x7e]+$/.test(text)) {
-				ui.addNotification(null, E('p', {}, _('Use English keyboard characters in each segment.')), 'error');
+			if (!color || !textOk(text)) {
+				ui.addNotification(null, E('p', {}, _('Use English keyboard characters, or a symbol from the row above.')), 'error');
 				return;
 			}
 			total += text.length;
@@ -334,7 +345,7 @@ function parseSegments(raw) {
 	if (any)
 		return tagged.length ? tagged : defaultSegments();
 
-	return [{ color: 'aqua', text: text.replace(/[^\x20-\x7e]/g, '').slice(0, MAX_CHARS) }];
+	return [{ color: 'aqua', text: keepAllowed(text) }];
 }
 
 function defaultSegments() {
@@ -375,6 +386,93 @@ function colorOptions(selected) {
 
 function cleanText(value) {
 	return String(value == null ? '' : value).replace(/[\r\n]+/g, ' ');
+}
+
+function textOk(text) {
+	var i, ch, c;
+	for (i = 0; i < text.length; i++) {
+		ch = text.charAt(i);
+		c = text.charCodeAt(i);
+		if (c >= 0x20 && c <= 0x7e)
+			continue;
+		if (SYMBOLS.indexOf(ch) >= 0)
+			continue;
+		return false;
+	}
+	return text.length > 0;
+}
+
+function keepAllowed(text) {
+	var out = '';
+	var i, ch, c;
+	for (i = 0; i < text.length && out.length < MAX_CHARS; i++) {
+		ch = text.charAt(i);
+		c = text.charCodeAt(i);
+		if ((c >= 0x20 && c <= 0x7e) || SYMBOLS.indexOf(ch) >= 0)
+			out += ch;
+	}
+	return out;
+}
+
+function symbolBar() {
+	var buttons = [];
+	var i, sym;
+	for (i = 0; i < SYMBOLS.length; i++) {
+		sym = SYMBOLS.charAt(i);
+		buttons.push(symbolButton(sym));
+	}
+	return E('div', {
+		'style': 'display:grid;grid-template-columns:repeat(4, 2.4em);gap:.35em'
+	}, buttons);
+}
+
+function symbolButton(sym) {
+	return E('button', {
+		'class': 'btn cbi-button',
+		'type': 'button',
+		'style': 'width:2.4em;height:2.2em;padding:0;font-size:1.15em',
+		'click': function(ev) {
+			if (ev && ev.preventDefault)
+				ev.preventDefault();
+			copySymbol(sym);
+		}
+	}, sym);
+}
+
+function copySymbol(sym) {
+	var finish = function(ok) {
+		if (ok)
+			ui.addNotification(null, E('p', {}, _('Copied. Paste it into a segment.')), 'info');
+		else
+			ui.addNotification(null, E('p', {}, _('Could not copy that symbol.')), 'error');
+	};
+	if (navigator.clipboard && navigator.clipboard.writeText) {
+		navigator.clipboard.writeText(sym).then(function() {
+			finish(true);
+		}, function() {
+			finish(legacyCopy(sym));
+		});
+		return;
+	}
+	finish(legacyCopy(sym));
+}
+
+function legacyCopy(sym) {
+	var ta = E('textarea', {
+		'style': 'position:fixed;top:0;left:0;width:2em;height:2em;opacity:0'
+	});
+	var ok = false;
+	document.body.appendChild(ta);
+	ta.value = sym;
+	ta.focus();
+	ta.select();
+	try {
+		ok = document.execCommand('copy');
+	} catch (e) {
+		ok = false;
+	}
+	document.body.removeChild(ta);
+	return ok;
 }
 
 function cssFor(id) {
