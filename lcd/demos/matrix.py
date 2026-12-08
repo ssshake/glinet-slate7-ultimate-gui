@@ -2,8 +2,6 @@
 # Matrix trails. Touch the screen or Ctrl+C to stop.
 #   python3 /root/dagganet/lcd/demos/matrix.py
 
-import random
-
 import fbutil
 
 CELL_W = 6
@@ -44,54 +42,72 @@ for level in range(8):
     SHADES.append(fbutil.pack(red, min(green, 255), blue))
 
 
-def blit(buf, x, y, rows, lo, hi):
-    for ry, bits in enumerate(rows):
-        py = y + ry
-        if py < 0 or py >= fbutil.H:
-            continue
-        bit = 16
-        for rx in range(5):
-            if bits & bit:
-                px = x + rx
-                if 0 <= px < fbutil.W:
-                    offset = fbutil.COL_OFF[px] + (py << 1)
-                    buf[offset] = lo
-                    buf[offset + 1] = hi
-            bit >>= 1
+def bake_strips(rows, lo, hi):
+    strips = []
+    for rx in range(5):
+        mask = 16 >> rx
+        col = bytearray(14)
+        for ry, bits in enumerate(rows):
+            if bits & mask:
+                col[ry * 2] = lo
+                col[ry * 2 + 1] = hi
+        strips.append(bytes(col))
+    return tuple(strips)
 
 
-HEADS = [random.uniform(0, ROWS) for _ in range(COLS)]
-SPEEDS = [random.uniform(0.18, 0.55) for _ in range(COLS)]
-TAILS = [random.randint(3, ROWS) for _ in range(COLS)]
-CELLS = [[random.randrange(len(GLYPHS)) for _ in range(ROWS)] for _ in range(COLS)]
+SPRITES = []
+for rows in GLYPHS:
+    SPRITES.append(tuple(bake_strips(rows, lo, hi) for lo, hi in SHADES))
+
+YOFF = tuple((ORIGIN_Y + row * CELL_H) << 1 for row in range(ROWS))
+XOFF = tuple(
+    tuple(fbutil.COL_OFF[col * CELL_W + rx] for rx in range(5))
+    for col in range(COLS)
+)
+GLYPH_COUNT = len(GLYPHS)
+HEADS = [float((col * 3) % ROWS) for col in range(COLS)]
+SPEEDS = [0.22 + (col % 7) * 0.05 for col in range(COLS)]
+TAILS = [4 + (col % 5) for col in range(COLS)]
+CELLS = [[(col + row * 3) % GLYPH_COUNT for row in range(ROWS)] for col in range(COLS)]
 
 
 def draw(buf, tick):
     buf[:] = fbutil.BLANK
+    sprites = SPRITES
+    yoff = YOFF
+    xoff = XOFF
     for col in range(COLS):
-        HEADS[col] += SPEEDS[col]
-        if HEADS[col] - TAILS[col] > ROWS:
-            HEADS[col] = -random.uniform(1, ROWS)
-            SPEEDS[col] = random.uniform(0.18, 0.55)
-            TAILS[col] = random.randint(4, ROWS)
-        head = int(HEADS[col])
-        if 0 <= head < ROWS and (tick + col) % 2 == 0:
-            CELLS[col][head] = random.randrange(len(GLYPHS))
+        head = HEADS[col] + SPEEDS[col]
         tail = TAILS[col]
+        if head - tail > ROWS:
+            head = -float(1 + (tick + col) % ROWS)
+            SPEEDS[col] = 0.22 + ((col * 5 + tick) % 7) * 0.05
+            tail = 4 + ((col + tick) % 5)
+            TAILS[col] = tail
+        HEADS[col] = head
+        cells = CELLS[col]
+        hx = int(head)
+        if 0 <= hx < ROWS and ((tick + col) & 1) == 0:
+            cells[hx] = (cells[hx] + 1 + (tick & 7)) % GLYPH_COUNT
+        xo = xoff[col]
+        scale = 7.0 / tail
         for row in range(ROWS):
-            dist = HEADS[col] - row
-            if dist < 0 or dist >= tail:
+            dist = head - row
+            if dist < 0.0 or dist >= tail:
                 continue
-            shade = 7 - int(dist / tail * 7)
-            blit(
-                buf,
-                col * CELL_W,
-                ORIGIN_Y + row * CELL_H,
-                GLYPHS[CELLS[col][row]],
-                SHADES[shade][0],
-                SHADES[shade][1],
-            )
+            strips = sprites[cells[row]][7 - int(dist * scale)]
+            base = yoff[row]
+            o0 = xo[0] + base
+            buf[o0:o0 + 14] = strips[0]
+            o1 = xo[1] + base
+            buf[o1:o1 + 14] = strips[1]
+            o2 = xo[2] + base
+            buf[o2:o2 + 14] = strips[2]
+            o3 = xo[3] + base
+            buf[o3:o3 + 14] = strips[3]
+            o4 = xo[4] + base
+            buf[o4:o4 + 14] = strips[4]
 
 
 if __name__ == "__main__":
-    fbutil.run(draw, fps=14)
+    fbutil.run(draw, fps=24)
