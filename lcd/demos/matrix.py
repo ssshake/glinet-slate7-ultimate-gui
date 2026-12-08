@@ -69,13 +69,16 @@ XOFF = tuple(
     for col in range(COLS)
 )
 GLYPH_COUNT = len(GLYPHS)
-# Spread across a long off-screen gap so only some columns are falling.
-HEADS = [float((col * 7) % 42 - 28) for col in range(COLS)]
+# 29 and 64 share no factors, so every column gets a different phase.
+HEADS = [float((col * 29) % 64 - 40) for col in range(COLS)]
+GAPS = [30 + ((col * 13) % 37) for col in range(COLS)]
 # One row per frame. Trail length is the old 4 to 8 glyphs.
 TAILS = [4 + (col % 5) for col in range(COLS)]
 CELLS = [[(col + row * 3) % GLYPH_COUNT for row in range(ROWS)] for col in range(COLS)]
-# Glyph is chosen once, when the head enters that row.
-SEEN = [int(head) for head in HEADS]
+# Slow misses one frame in four. Fast takes one extra row every third frame.
+PATTERN = ((1, 1, 1, 0), (1,), (1, 1, 2))
+PACE = [0 if (col * 11) % 5 < 2 else 2 if (col * 11) % 5 == 4 else 1 for col in range(COLS)]
+PHASE = [col % len(PATTERN[PACE[col]]) for col in range(COLS)]
 
 
 def draw(buf, tick):
@@ -84,19 +87,26 @@ def draw(buf, tick):
     yoff = YOFF
     xoff = XOFF
     for col in range(COLS):
-        head = HEADS[col] + 1
+        cells = CELLS[col]
+        pattern = PATTERN[PACE[col]]
+        phase = PHASE[col]
+        step = pattern[phase]
+        PHASE[col] = 0 if phase + 1 == len(pattern) else phase + 1
+        if step:
+            prev = int(HEADS[col])
+            head = HEADS[col] + step
+            for row in range(prev + 1, int(head) + 1):
+                if 0 <= row < ROWS:
+                    cells[row] = (cells[row] + 1 + (col & 3)) % GLYPH_COUNT
+        else:
+            head = HEADS[col]
         tail = TAILS[col]
         if head - tail > ROWS:
-            head = -float(20 + ((col * 5 + tick) % 21))
+            head = -float(GAPS[col])
             tail = 4 + ((col + tick) % 5)
             TAILS[col] = tail
         HEADS[col] = head
-        cells = CELLS[col]
         hx = int(head)
-        if hx != SEEN[col]:
-            SEEN[col] = hx
-            if 0 <= hx < ROWS:
-                cells[hx] = (cells[hx] + 1 + (col & 3)) % GLYPH_COUNT
         xo = xoff[col]
         for row in range(ROWS):
             back = hx - row
