@@ -1,7 +1,9 @@
 #!/bin/sh
 # Idle screen. After the configured number of quiet minutes, show the
-# built-in marquee, the text marquee, one demo, or rotate a list.
+# text marquee, one demo, or rotate a list.
 # A touch ends the show and the timer starts again.
+# This process stops gl_screen once for the session. Children are started
+# with --idle so they do not restart it between items.
 
 DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 CONF="/etc/dagganet-idle.conf"
@@ -11,11 +13,39 @@ MON_PID=""
 SHOW_PID=""
 SHOW_STARTED=0
 CYCLE_AT=0
+SCREEN=0
+
+prime_panel() {
+	python3 -c '
+import mmap
+with open("/dev/fb0", "r+b") as f:
+    mm = mmap.mmap(f.fileno(), 43168)
+    mm[:] = b"\x00" * 43168
+    mm.flush()
+    mm.close()
+'
+}
+
+take_screen() {
+	[ "$SCREEN" = 1 ] && return 0
+	/etc/init.d/gl_screen stop
+	sleep 1
+	prime_panel
+	SCREEN=1
+}
+
+give_screen() {
+	[ "$SCREEN" = 1 ] || return 0
+	SCREEN=0
+	/etc/init.d/gl_screen start
+}
 
 cleanup() {
 	[ -n "$MON_PID" ] && kill "$MON_PID" 2>/dev/null
 	[ -n "$SHOW_PID" ] && kill "$SHOW_PID" 2>/dev/null
 	wait 2>/dev/null
+	give_screen
+	trap - INT TERM EXIT
 	exit 0
 }
 trap cleanup INT TERM EXIT
@@ -36,8 +66,10 @@ load_conf() {
 	enabled=$(conf_get enabled 0)
 	minutes=$(conf_get minutes 1)
 	mode=$(conf_get mode single)
-	show=$(conf_get show marquee)
-	cycle=$(conf_get cycle "marquee,starfield,matrix,plasma,fire,tunnel,mystify")
+	show=$(conf_get show text)
+	cycle=$(conf_get cycle "text,starfield,matrix,plasma,fire,tunnel,mystify,party")
+	[ "$show" = marquee ] && show=text
+	cycle=$(printf '%s' "$cycle" | sed 's/marquee/text/g')
 	case $minutes in
 		''|*[!0-9]*) minutes=1 ;;
 	esac
@@ -52,7 +84,7 @@ load_conf() {
 
 valid_show() {
 	case "$1" in
-		marquee|text|starfield|matrix|plasma|fire|tunnel|mystify) return 0 ;;
+		text|starfield|matrix|plasma|fire|tunnel|mystify|party) return 0 ;;
 		*) return 1 ;;
 	esac
 }
@@ -89,6 +121,7 @@ show_busy() {
 	pgrep -f '/root/dagganet/lcd/demos/fire[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/tunnel[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/mystify[.]py' >/dev/null && return 0
+	pgrep -f '/root/dagganet/lcd/demos/party[.]py' >/dev/null && return 0
 	return 1
 }
 
@@ -96,11 +129,11 @@ run_blocking() {
 	id=$1
 	valid_show "$id" || return
 	stop_monitor
+	take_screen
 	started=$(date +%s)
 	case "$id" in
-		marquee) "$DIR/play.sh" ;;
-		text) "$DIR/text_marquee.sh" ;;
-		*) python3 "$DIR/demos/$id.py" ;;
+		text) "$DIR/text_marquee.sh" --idle ;;
+		*) python3 "$DIR/demos/$id.py" --idle ;;
 	esac
 	now=$(date +%s)
 	if [ $((now - started)) -ge 2 ]; then
@@ -108,15 +141,15 @@ run_blocking() {
 	else
 		sleep 5
 	fi
+	give_screen
 	start_monitor
 }
 
 begin_show() {
 	case "$1" in
-		marquee) "$DIR/play.sh" & ;;
-		text) "$DIR/text_marquee.sh" & ;;
-		starfield|matrix|plasma|fire|tunnel|mystify)
-			python3 "$DIR/demos/$1.py" & ;;
+		text) "$DIR/text_marquee.sh" --idle & ;;
+		starfield|matrix|plasma|fire|tunnel|mystify|party)
+			python3 "$DIR/demos/$1.py" --idle & ;;
 		*) return 1 ;;
 	esac
 	SHOW_PID=$!
@@ -176,6 +209,7 @@ hold_show() {
 
 cycle_session() {
 	stop_monitor
+	take_screen
 	while true; do
 		load_conf
 		[ "$enabled" = 1 ] || break
@@ -200,6 +234,7 @@ cycle_session() {
 		fi
 	done
 	SHOW_PID=""
+	give_screen
 	start_monitor
 }
 

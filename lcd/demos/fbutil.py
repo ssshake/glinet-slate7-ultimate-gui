@@ -86,6 +86,12 @@ def gl_screen(action):
     )
 
 
+def idle_mode():
+    # The idle daemon owns gl_screen for the whole session. A child started
+    # with --idle must not stop or restart it between screensavers.
+    return "--idle" in sys.argv
+
+
 def watch_touch(stop):
     if not os.path.exists(TOUCH_DEV):
         return
@@ -120,9 +126,11 @@ def run(draw, fps=30):
     signal.signal(signal.SIGINT, handle)
     signal.signal(signal.SIGTERM, handle)
     try:
-        gl_screen("stop")
+        if not idle_mode():
+            gl_screen("stop")
         threading.Thread(target=watch_touch, args=(stop,), daemon=True).start()
-        stop.wait(1.0)
+        if not idle_mode():
+            stop.wait(1.0)
         if stop.is_set():
             return
         buf = bytearray(FB_BYTES)
@@ -144,7 +152,8 @@ def run(draw, fps=30):
             finally:
                 mm.close()
     finally:
-        gl_screen("start")
+        if not idle_mode():
+            gl_screen("start")
 
 
 def prime_left_column():
@@ -186,12 +195,15 @@ def play(draw, advance, step, fps=60):
     signal.signal(signal.SIGINT, handle)
     signal.signal(signal.SIGTERM, handle)
     try:
-        gl_screen("stop")
+        if not idle_mode():
+            gl_screen("stop")
         threading.Thread(target=watch_touch, args=(stop,), daemon=True).start()
-        stop.wait(1.0)
+        if not idle_mode():
+            stop.wait(1.0)
         if stop.is_set():
             return
-        prime_left_column()
+        if not idle_mode():
+            prime_left_column()
         advance()
         buffers = (bytearray(FB_BYTES), bytearray(FB_BYTES))
         jobs = queue.Queue(maxsize=1)
@@ -255,4 +267,5 @@ def play(draw, advance, step, fps=60):
             jobs.join()
             os.close(fd)
     finally:
-        gl_screen("start")
+        if not idle_mode():
+            gl_screen("start")

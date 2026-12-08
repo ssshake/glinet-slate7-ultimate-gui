@@ -3,7 +3,6 @@
 'require fs';
 'require ui';
 
-var PLAY = '/root/dagganet/lcd/play.sh';
 var MAX_CHARS = 1000;
 var SYMBOLS = '☺☻▀▄█▌▐░▒▓■□▪▫▬▲►▼◄♫♪↑●♦';
 var symbolNote = null;
@@ -14,10 +13,10 @@ var DEMOS = [
 	{ id: 'plasma', label: 'Plasma' },
 	{ id: 'fire', label: 'Fire' },
 	{ id: 'tunnel', label: 'Tunnel' },
-	{ id: 'mystify', label: 'Mystify' }
+	{ id: 'mystify', label: 'Mystify' },
+	{ id: 'party', label: 'Party' }
 ];
 var SHOWS = [
-	{ id: 'marquee', label: 'Built-in marquee' },
 	{ id: 'text', label: 'Text marquee' }
 ].concat(DEMOS);
 var STOP_DEMOS = (function() {
@@ -80,7 +79,7 @@ return view.extend({
 				'if [ -f /etc/dagganet-idle.conf ]; then cat /etc/dagganet-idle.conf; fi; ' +
 				'echo __DEMO__; ' +
 				'found=none; ' +
-				'for id in starfield matrix plasma fire tunnel mystify; do ' +
+				'for id in starfield matrix plasma fire tunnel mystify party; do ' +
 				'if pgrep -f "/root/dagganet/lcd/demos/${id}[.]py" >/dev/null; then found=$id; break; fi; ' +
 				'done; echo "$found"'
 			]).catch(function() { return { stdout: '0\n__DEMO__\nnone' }; })
@@ -206,19 +205,12 @@ return view.extend({
 
 		drawRows();
 
-		var startAttrs = {
-			'class': 'btn cbi-button cbi-button-apply',
-			'type': 'button',
-			'click': ui.createHandlerFn(this, 'startPlay')
-		};
 		var stopAttrs = {
 			'class': 'btn cbi-button cbi-button-remove',
 			'type': 'button',
 			'click': ui.createHandlerFn(this, 'stopPlay')
 		};
-		if (running)
-			startAttrs.disabled = 'disabled';
-		else
+		if (!running)
 			stopAttrs.disabled = 'disabled';
 
 		var demoRows = DEMOS.map(function(demo) {
@@ -256,13 +248,13 @@ return view.extend({
 		});
 		idleEnable.checked = idle.conf.enabled === '1';
 		var idleMinutes = fanInput(idle.conf.minutes || '1');
-		var showValue = idle.conf.mode === 'cycle' ? 'cycle' : (idle.conf.show || 'marquee');
+		var showValue = idle.conf.mode === 'cycle' ? 'cycle' : (idle.conf.show || 'text');
 		var showSelect = E('select', {
 			'change': function() { syncIdleMode(); }
 		}, showChoices(showValue));
 		showSelect.value = showValue;
 		var picked = {};
-		String(idle.conf.cycle || 'marquee,starfield,matrix,plasma,fire,tunnel,mystify').split(',').forEach(function(id) {
+		String(idle.conf.cycle || 'text,starfield,matrix,plasma,fire,tunnel,mystify,party').split(',').forEach(function(id) {
 			picked[id] = true;
 		});
 		var cycleBoxes = SHOWS.map(function(item) {
@@ -353,7 +345,6 @@ return view.extend({
 						'type': 'button',
 						'click': ui.createHandlerFn(this, 'playSegments')
 					}, _('Play')),
-					E('button', startAttrs, _('Built-in')),
 					E('button', stopAttrs, _('Stop'))
 				])
 			]),
@@ -449,15 +440,6 @@ return view.extend({
 		]).then(done);
 	},
 
-	startPlay: function() {
-		return fs.exec('/bin/sh', [ '-c',
-			STOP_BOTH +
-			'pid=/var/run/dagganet-play.pid; ' +
-			'start-stop-daemon -S -b -m -p "$pid" -x ' + PLAY + '; ' +
-			'sleep 1'
-		]).then(done);
-	},
-
 	stopPlay: function() {
 		return fs.exec('/bin/sh', [ '-c', STOP_BOTH ]).then(done);
 	},
@@ -493,7 +475,7 @@ return view.extend({
 		}
 		if (show === 'cycle') {
 			mode = 'cycle';
-			single = 'marquee';
+			single = 'text';
 			list = [];
 			for (i = 0; i < cycle.length; i++) {
 				if (showKnown(cycle[i]))
@@ -582,6 +564,12 @@ function parseIdle(stdout) {
 		if (eq > 0)
 			conf[line.slice(0, eq)] = line.slice(eq + 1).replace(/\r/g, '').trim();
 	}
+	if (conf.show === 'marquee')
+		conf.show = 'text';
+	if (conf.cycle)
+		conf.cycle = conf.cycle.split(',').filter(function(id) {
+			return id && id !== 'marquee';
+		}).join(',');
 	demo = String(parts[1] || 'none').trim().split('\n')[0] || 'none';
 	if (!demoKnown(demo))
 		demo = 'none';

@@ -34,11 +34,14 @@ GLYPHS = [
     glyph("00100", "00100", "11111", "00100", "00100", "01110", "10001"),
 ]
 
+# Sixteen steps across the same black-to-white range. Eight steps jumped
+# a whole band every time a drop moved one row.
+SHADE_LAST = 15
 SHADES = []
-for level in range(8):
-    green = 28 + level * 32
-    red = 0 if level < 6 else (level - 5) * 70
-    blue = 0 if level < 7 else 50
+for level in range(SHADE_LAST + 1):
+    green = 28 + level * 224 // SHADE_LAST
+    red = 0 if level < 12 else (level - 11) * 35
+    blue = 0 if level < 14 else (level - 13) * 25
     SHADES.append(fbutil.pack(red, min(green, 255), blue))
 
 
@@ -148,7 +151,9 @@ def draw(buf):
             back = hx - row
             if back < 0 or back >= tail:
                 continue
-            strips = sprites[cells[row]][7 - (back * 7 // tail)]
+            span = tail - 1
+            shade = SHADE_LAST if span <= 0 else SHADE_LAST - (back * SHADE_LAST // span)
+            strips = sprites[cells[row]][shade]
             base = yoff[row]
             o0 = xo[0] + base
             buf[o0:o0 + SPAN] = strips[0]

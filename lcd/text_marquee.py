@@ -328,6 +328,10 @@ def gl_screen(action):
     subprocess.call(["/etc/init.d/gl_screen", action])
 
 
+def idle_mode():
+    return "--idle" in sys.argv
+
+
 def play(on, off, total, any_blink):
     stop = threading.Event()
 
@@ -336,8 +340,9 @@ def play(on, off, total, any_blink):
 
     signal.signal(signal.SIGINT, handle)
     signal.signal(signal.SIGTERM, handle)
-    gl_screen("stop")
-    time.sleep(1)
+    if not idle_mode():
+        gl_screen("stop")
+        time.sleep(1)
     threading.Thread(target=watch_touch, args=(stop,), daemon=True).start()
     show = on
     offset = total
@@ -345,8 +350,9 @@ def play(on, off, total, any_blink):
     with open(FB_DEV, "r+b") as fb:
         mm = mmap.mmap(fb.fileno(), FB_SIZE)
         try:
-            mm[:] = bytes(FB_SIZE)
-            mm.flush()
+            if not idle_mode():
+                mm[:] = bytes(FB_SIZE)
+                mm.flush()
             while not stop.is_set():
                 mm[:] = frame_at(show, offset)
                 mm.flush()
@@ -375,7 +381,8 @@ def main():
     try:
         play(on, off, total, any_blink)
     finally:
-        gl_screen("start")
+        if not idle_mode():
+            gl_screen("start")
 
 
 if __name__ == "__main__":
