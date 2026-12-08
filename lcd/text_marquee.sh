@@ -20,8 +20,6 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 [ -s "$TEXT_FILE" ] || exit 1
-TEXT=$(tr -cd '\40-\176' < "$TEXT_FILE" | tr 'a-z' 'A-Z' | cut -c1-80)
-[ -n "$TEXT" ] || exit 1
 
 mkdir -p "$TMP"
 dd if=/dev/zero bs=152 count=1 2>/dev/null > "$TMP/BLK"
@@ -135,36 +133,64 @@ add_slice() {
 	done
 }
 
-color_for() {
-	case $(($1 % 4)) in
-	0) printf 'CYN16\n' ;;
-	1) printf 'MAG16\n' ;;
-	2) printf 'GRN16\n' ;;
-	3) printf 'YEL16\n' ;;
-	esac
+draw_chars() {
+	text="$1"
+	row="$2"
+	pos=1
+	len=$(($(printf '%s' "$text" | wc -c)))
+	while [ "$pos" -le "$len" ]; do
+		ch=$(printf '%s' "$text" | cut -c"$pos")
+		pos=$((pos + 1))
+		if [ "$ch" = " " ]; then
+			add_slice BLK
+			add_slice BLK
+			continue
+		fi
+		cols=$(glyph "$ch") || continue
+		for bits in $cols; do
+			make_col "$bits" "$row"
+			add_slice tmp_col
+		done
+		add_slice BLK
+	done
 }
 
+# One segment per line: COLOR:text  (CYN, MAG, GRN, or YEL).
+# A line with no known color prefix is drawn in cyan.
 IDX=0
-pos=1
-ncolor=0
-len=$(($(printf '%s' "$TEXT" | wc -c)))
-while [ "$pos" -le "$len" ]; do
-	ch=$(printf '%s' "$TEXT" | cut -c"$pos")
-	pos=$((pos + 1))
-	if [ "$ch" = " " ]; then
-		add_slice BLK
-		add_slice BLK
-		continue
+used=0
+while IFS= read -r line || [ -n "$line" ]; do
+	[ -n "$line" ] || continue
+	color=${line%%:*}
+	case "$line" in
+	*:*)
+		case "$color" in
+		CYN|MAG|GRN|YEL) text=${line#*:} ;;
+		*)
+			text=$line
+			color=CYN
+			;;
+		esac
+		;;
+	*)
+		text=$line
+		color=CYN
+		;;
+	esac
+	text=$(printf '%s' "$text" | tr -cd '\40-\176' | tr 'a-z' 'A-Z')
+	[ -n "$text" ] || continue
+	n=$(($(printf '%s' "$text" | wc -c)))
+	room=$((80 - used))
+	[ "$room" -le 0 ] && break
+	if [ "$n" -gt "$room" ]; then
+		text=$(printf '%s' "$text" | cut -c1-"$room")
+		n=$room
 	fi
-	cols=$(glyph "$ch") || continue
-	row=$(color_for "$ncolor")
-	ncolor=$((ncolor + 1))
-	for bits in $cols; do
-		make_col "$bits" "$row"
-		add_slice tmp_col
-	done
-	add_slice BLK
-done
+	used=$((used + n))
+	draw_chars "$text" "${color}16"
+done < "$TEXT_FILE"
+
+[ "$IDX" -gt 0 ] || exit 1
 
 pad=0
 while [ "$pad" -lt 48 ]; do
