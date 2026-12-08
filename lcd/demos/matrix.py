@@ -79,13 +79,12 @@ CELLS = [[(col + row * 3) % GLYPH_COUNT for row in range(ROWS)] for col in range
 PATTERN = ((1, 1, 1, 0), (1,), (1, 1, 2))
 PACE = [0 if (col * 11) % 5 < 2 else 2 if (col * 11) % 5 == 4 else 1 for col in range(COLS)]
 PHASE = [col % len(PATTERN[PACE[col]]) for col in range(COLS)]
+TICK = 0
 
 
-def draw(buf, tick):
-    buf[:] = fbutil.BLANK
-    sprites = SPRITES
-    yoff = YOFF
-    xoff = XOFF
+def advance():
+    global TICK
+    TICK += 1
     for col in range(COLS):
         cells = CELLS[col]
         pattern = PATTERN[PACE[col]]
@@ -103,10 +102,20 @@ def draw(buf, tick):
         tail = TAILS[col]
         if head - tail > ROWS:
             head = -float(GAPS[col])
-            tail = 4 + ((col + tick) % 5)
+            tail = 4 + ((col + TICK) % 5)
             TAILS[col] = tail
         HEADS[col] = head
-        hx = int(head)
+
+
+def draw(buf):
+    buf[:] = fbutil.BLANK
+    sprites = SPRITES
+    yoff = YOFF
+    xoff = XOFF
+    for col in range(COLS):
+        cells = CELLS[col]
+        tail = TAILS[col]
+        hx = int(HEADS[col])
         xo = xoff[col]
         for row in range(ROWS):
             back = hx - row
@@ -127,4 +136,4 @@ def draw(buf, tick):
 
 
 if __name__ == "__main__":
-    fbutil.run(draw, fps=24)
+    fbutil.play(draw, advance, step=1.0 / 24.0, fps=30)
