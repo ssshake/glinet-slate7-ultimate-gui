@@ -6,9 +6,9 @@ import math
 
 import fbutil
 
-# 2px cells. The old grid was 8px. Wave multipliers are scaled so the
-# swirls stay the same size and just get smoother.
-BLOCK = 2
+# 4px cells. 2px pinned a core, 8px was the coarse grid. Wave multipliers
+# are scaled so the swirls stay the same size.
+BLOCK = 4
 BW = fbutil.W // BLOCK
 BH = fbutil.H // BLOCK
 
@@ -27,6 +27,13 @@ for i in range(256):
     COLORS.append(fbutil.pack(r, g, b))
 
 RUNS = fbutil.block_runs(COLORS, BLOCK)
+# Spatial phase of each cell. Only the time offset changes per frame.
+OX = [((lx * BLOCK * 9) // 8) & 255 for lx in range(BW)]
+OY = [((ly * BLOCK * 14) // 8) & 255 for ly in range(BH)]
+OZ = [
+    [((lx * BLOCK * 4 + ly * BLOCK * 6) // 8) & 255 for lx in range(BW)]
+    for ly in range(BH)
+]
 CELLS = [0] * (BW * BH)
 TICK = 0
 
@@ -41,16 +48,21 @@ def draw(buf):
     tick = TICK
     t1 = tick & 255
     t2 = (tick * 2) & 255
+    ox = OX
+    oy = OY
+    oz = OZ
     bw = BW
     cells = CELLS
     index = 0
     for ly in range(BH):
-        sy = sin[((ly * BLOCK * 14) // 8 + t2) & 255]
+        wave_y = sin[(oy[ly] + t2) & 255]
+        oz_row = oz[ly]
         for lx in range(bw):
-            value = sy
-            value += sin[((lx * BLOCK * 9) // 8 + t1) & 255]
-            value += sin[((lx * BLOCK * 4 + ly * BLOCK * 6) // 8 + t2) & 255]
-            cells[index] = value & 255
+            cells[index] = (
+                wave_y
+                + sin[(ox[lx] + t1) & 255]
+                + sin[(oz_row[lx] + t2) & 255]
+            ) & 255
             index += 1
     fbutil.paint_blocks(buf, cells, RUNS, BLOCK)
 
