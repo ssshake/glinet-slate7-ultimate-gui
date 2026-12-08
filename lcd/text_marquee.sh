@@ -328,6 +328,15 @@ fi
 /etc/init.d/gl_screen stop
 sleep 1
 
+python3 -c '
+import mmap
+with open("/dev/fb0", "r+b") as f:
+    mm = mmap.mmap(f.fileno(), 43168)
+    mm[:] = b"\x00" * 43168
+    mm.flush()
+    mm.close()
+'
+
 rm -f "$STOP_FLAG"
 if [ -e "$TOUCH_DEV" ]; then
 	(
