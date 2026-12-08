@@ -1,6 +1,6 @@
 #!/bin/sh
 
-STRIP="/root/lcd/oldnet_strip.bin"
+STRIP="/root/dagganet/lcd/oldnet_strip.bin"
 
 if [ ! -f "$STRIP" ]; then
     echo "Error: $STRIP not found!"
