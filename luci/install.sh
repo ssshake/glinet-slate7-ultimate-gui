@@ -19,4 +19,4 @@ rm -rf /tmp/luci-modulecache
 
 sh "$DIR/../install-services.sh"
 
-echo "Dagganet is installed. Log out of LuCI and log back in, then open Services -> Dagganet."
+echo "DaGGaNet is installed. Log out of LuCI and log back in, then open Services -> DaGGaNet."

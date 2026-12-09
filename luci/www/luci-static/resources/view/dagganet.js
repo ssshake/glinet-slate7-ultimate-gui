@@ -305,7 +305,7 @@ return view.extend({
 			E('p', {}, _('CPU %s°C. Fan duty %s / 255.').format(cpu, duty)),
 			field(_('Speed'), speedInput),
 			E('p', {}, _('0 is off, 255 is full. A set speed is kept and applied again after a reboot. Stock returns the fan to gl_fan.')),
-			E('div', { 'class': 'cbi-page-actions' }, [
+			E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.55em;margin:.7em 0 0' }, [
 				E('button', {
 					'class': 'btn cbi-button cbi-button-positive',
 					'type': 'button',
@@ -327,7 +327,7 @@ return view.extend({
 			buttonRows.push(buttonFields(b, buttonPack.slots[b], buttonPack.scripts));
 
 		return E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, _('Dagganet')),
+			E('h2', { 'style': 'margin:0 0 1.25em' }, _('DaGGaNet')),
 			E('div', { 'class': 'cbi-section', 'style': SECTION }, [
 				E('h3', {}, _('Marquee')),
 				E('style', {}, '@keyframes dagganet-blink{0%,49%{opacity:1}50%,100%{opacity:0}}'),
@@ -338,7 +338,7 @@ return view.extend({
 				}, [
 					E('div', { 'style': 'flex:1 1 22em;min-width:16em' }, [
 						list,
-						E('div', { 'class': 'cbi-page-actions' }, [
+						E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.55em;margin:.7em 0 0' }, [
 							E('button', {
 								'class': 'btn cbi-button',
 								'type': 'button',
@@ -351,7 +351,7 @@ return view.extend({
 						symbolBar()
 					])
 				]),
-				E('div', { 'class': 'cbi-page-actions' }, [
+				E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.55em;margin:.7em 0 0' }, [
 					E('button', {
 						'class': 'btn cbi-button cbi-button-positive',
 						'type': 'button',
@@ -365,34 +365,34 @@ return view.extend({
 				E('p', {}, idle.demo === 'none'
 					? _('No screensaver is on the screen.')
 					: _('%s is on the screen.').format(demoLabel(idle.demo))),
-				E('div', {}, demoRows)
-			]),
-			E('div', { 'class': 'cbi-section', 'style': SECTION }, [
-				E('h3', {}, _('Idle screensaver')),
-				E('p', {}, idle.running
-					? _('The idle screensaver is enabled.')
-					: _('The idle screensaver is off.')),
-				field(_('Enable'), E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:0' }, [
-					idleEnable,
-					_('Run while the screen is idle')
-				])),
-				field(_('Timeout (minutes)'), idleMinutes),
-				field(_('Show'), showSelect),
-				cycleField,
-				E('div', { 'class': 'cbi-page-actions' }, [
-					E('button', {
-						'class': 'btn cbi-button cbi-button-positive',
-						'type': 'button',
-						'click': ui.createHandlerFn(self, function() {
-							var chosen = [];
-							var i;
-							for (i = 0; i < cycleBoxes.length; i++) {
-								if (cycleBoxes[i].box.checked)
-									chosen.push(cycleBoxes[i].id);
-							}
-							return this.saveIdle(idleEnable.checked, idleMinutes.value, showSelect.value, chosen);
-						})
-					}, _('Save'))
+				E('div', {}, demoRows),
+				E('div', { 'style': 'border-top:1px solid rgba(128,128,128,.45);margin:1.15em 0 .2em;padding-top:.9em' }, [
+					E('h3', {}, _('Idle screensaver')),
+					E('p', {}, idle.running
+						? _('The idle screensaver is enabled.')
+						: _('The idle screensaver is off.')),
+					field(_('Enable'), E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:0' }, [
+						idleEnable,
+						_('Run while the screen is idle')
+					])),
+					field(_('Timeout (minutes)'), idleMinutes),
+					field(_('Show'), showSelect),
+					cycleField,
+					E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.55em;margin:.7em 0 0' }, [
+						E('button', {
+							'class': 'btn cbi-button cbi-button-positive',
+							'type': 'button',
+							'click': ui.createHandlerFn(self, function() {
+								var chosen = [];
+								var i;
+								for (i = 0; i < cycleBoxes.length; i++) {
+									if (cycleBoxes[i].box.checked)
+										chosen.push(cycleBoxes[i].id);
+								}
+								return this.saveIdle(idleEnable.checked, idleMinutes.value, showSelect.value, chosen);
+							})
+						}, _('Save'))
+					])
 				])
 			]),
 			E('div', { 'class': 'cbi-section', 'style': SECTION }, [
@@ -403,7 +403,7 @@ return view.extend({
 				E('p', {}, _('The top row of the screen has four optional buttons. Put a script in custom-scripts, then enable a button for it here. shutdown-pi.sh is the Pi shutdown.')),
 				E('p', {}, _('A one-shot runs the script with no arguments. A toggle runs it with on or off. Exit 0 keeps the label, with On or Off on a toggle, or shows OK. Exit 1 shows FAILED. Ask before running opens a yes or no prompt.')),
 				E('div', {}, buttonRows.map(function(row) { return row.box; })),
-				E('div', { 'class': 'cbi-page-actions' }, [
+				E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.55em;margin:.7em 0 0' }, [
 					E('button', {
 						'class': 'btn cbi-button cbi-button-positive',
 						'type': 'button',

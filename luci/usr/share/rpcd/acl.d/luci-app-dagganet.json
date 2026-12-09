@@ -1,6 +1,6 @@
 {
 	"luci-app-dagganet": {
-		"description": "Start or stop the Dagganet marquee and edit stock glfan settings",
+		"description": "Start or stop the DaGGaNet marquee and edit stock glfan settings",
 		"read": {
 			"uci": [ "glfan" ],
 			"file": {

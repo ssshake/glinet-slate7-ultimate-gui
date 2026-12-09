@@ -16,5 +16,5 @@ sh "$DIR/luci/install.sh"
 sh "$DIR/lcd/setup-ui.sh"
 
 echo "Setup finished."
-echo "Log out of LuCI and log back in, then open Services -> Dagganet."
+echo "Log out of LuCI and log back in, then open Services -> DaGGaNet."
 echo "Flip the side switch once so the screen matches it."
