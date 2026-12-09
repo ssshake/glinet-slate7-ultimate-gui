@@ -122,6 +122,7 @@ show_busy() {
 	pgrep -f '/root/dagganet/lcd/demos/tunnel[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/mystify[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/party[.]py' >/dev/null && return 0
+	pgrep -f '/root/dagganet/lcd/ui[.]py' >/dev/null && return 0
 	return 1
 }
 

@@ -98,7 +98,7 @@ def roll(col, salt):
     else:
         speed = NORMAL
         tail = 12 + ((col * 3 + salt) % 5)
-    gap = 30 + ((col * 13 + salt * 5) % 37)
+    gap = 18 + ((col * 13 + salt * 5) % 37)
     return speed, tail, gap
 
 
