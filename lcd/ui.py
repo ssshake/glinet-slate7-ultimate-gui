@@ -118,6 +118,16 @@ def range_color(t):
     return tuple(int(left[i] + (right[i] - left[i]) * local) for i in range(3))
 
 
+def fill_vgrad(buf, x, y, w, h, top, bottom):
+    if w <= 0 or h <= 0:
+        return
+    last = max(1, h - 1)
+    for row in range(h):
+        t = row / float(last)
+        color = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3))
+        fill(buf, x, y + row, w, 1, color)
+
+
 def fill_range(buf, x, y, w, h):
     if w <= 0 or h <= 0:
         return
@@ -328,25 +338,60 @@ class Screen(object):
                 fill(buf, x, y, w, h, color)
                 center_line(buf, label, box, (244, 246, 252), SCALE)
 
+    def paint_home(self, buf):
+        fill(buf, 0, 0, W, H, (16, 17, 20))
+        shows = ("marquee", "matrix", "starfield", "plasma", "mystify")
+        for name, label, _color, box in self.buttons():
+            x, y, w, h = box
+            pressed = name == self.pressed
+            if pressed:
+                fill(buf, x, y, w, h, (8, 10, 16))
+                ink = (255, 255, 255)
+            elif name == "down":
+                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26))
+                ink = (255, 236, 232)
+            elif name == "idle" and self.idle_on:
+                fill_vgrad(buf, x, y, w, h, (72, 196, 64), (28, 110, 40))
+                ink = (236, 255, 232)
+            elif name == "idle":
+                fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22))
+                ink = (255, 236, 214)
+            elif name in shows:
+                fill_vgrad(buf, x, y, w, h, (78, 138, 150), (32, 72, 86))
+                ink = (236, 238, 242)
+            else:
+                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40))
+                ink = (220, 224, 232)
+            text_scale = 1 if name in ("down", "fan", "idle") else None
+            center_text(buf, label, box, ink, text_scale)
+        return
+
+    def paint_confirm(self, buf):
+        fill(buf, 0, 0, W, H, (16, 17, 20))
+        title = "SHUT DOWN THE PI?"
+        tw = text_width(title)
+        blit(buf, title, max(2, (W - tw) // 2), 2, (220, 224, 232))
+        for name, label, _color, box in self.buttons():
+            x, y, w, h = box
+            if name == self.pressed:
+                fill(buf, x, y, w, h, (8, 10, 16))
+                ink = (255, 255, 255)
+            elif name == "yes":
+                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26))
+                ink = (255, 236, 232)
+            else:
+                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40))
+                ink = (220, 224, 232)
+            center_text(buf, label, box, ink, SCALE)
+
     def paint(self, buf):
         if self.page == "fan":
             self.paint_fan(buf)
             return
-        fill(buf, 0, 0, W, H, BG)
-        if self.page == "confirm":
-            title = "SHUT DOWN THE PI?"
-            tw = text_width(title)
-            blit(buf, title, max(2, (W - tw) // 2), 2, TITLE)
-        for name, label, color, box in self.buttons():
-            x, y, w, h = box
-            text_scale = 1 if name in ("down", "fan", "stock") else None
-            if name == self.pressed:
-                fill(buf, x, y, w, h, (255, 255, 255))
-                fill(buf, x + 4, y + 4, w - 8, h - 8, (0, 0, 0))
-                center_text(buf, label, box, (255, 255, 255), text_scale)
-            else:
-                fill(buf, x, y, w, h, color)
-                center_text(buf, label, box, INK, text_scale)
+        if self.page == "home":
+            self.paint_home(buf)
+            return
+        self.paint_confirm(buf)
 
     def hit(self, x, y):
         for name, _label, _color, box in self.buttons():
