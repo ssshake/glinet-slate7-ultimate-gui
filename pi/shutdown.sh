@@ -38,20 +38,24 @@ run_ssh() {
 	fi
 }
 
+# Prove the login works, then start poweroff in the background and let the
+# shell exit. SSH returns while the Pi is still up, instead of dying with it.
+remote='sudo -n true && { sudo -n poweroff >/dev/null 2>&1 & }'
+
 if "$SSH" -V 2>&1 | grep -qi dropbear; then
 	# shellcheck disable=SC2086
-	err=$(run_ssh "$SSH" -y -y $ident "$PI_USER@$PI_HOST" sudo -n poweroff </dev/null 2>&1)
+	err=$(run_ssh "$SSH" -y -y $ident "$PI_USER@$PI_HOST" "$remote" </dev/null 2>&1)
 else
 	# shellcheck disable=SC2086
-	err=$(run_ssh "$SSH" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new $ident "$PI_USER@$PI_HOST" sudo -n poweroff </dev/null 2>&1)
+	err=$(run_ssh "$SSH" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new $ident "$PI_USER@$PI_HOST" "$remote" </dev/null 2>&1)
 fi
 status=$?
 printf '%s\n' "$err"
 printf '%s\n' "$err" >> "$LOG"
 echo "status=$status" >> "$LOG"
 
-# poweroff closes the SSH session. The client then exits 255, or 124/143
-# when timeout has to end the hung client. The Pi is already going down.
+# A dropped session still counts once the command was accepted. The client
+# exits 255, or 124/143 when timeout has to end a hung client.
 case "$status" in
 0|124|143|255)
 	case "$err" in

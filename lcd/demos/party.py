@@ -1,129 +1,88 @@
 #!/usr/bin/env python3
-# Party lights. A few large orbs pulse in place. Touch or Ctrl+C to stop.
+# Addressable LED strip. One row of lamps scrolls a rainbow.
+# Touch or Ctrl+C to stop.
 #   python3 /root/dagganet/lcd/demos/party.py
-
-import math
 
 import fbutil
 
 W = fbutil.W
 H = fbutil.H
-R_MIN = 14
-R_MAX = 34
+COUNT = 24
+LAMP_W = 8
+LAMP_H = H - 4
+GAP = 3
+CORE_W = 4
+CORE_H = LAMP_H - 8
+SPAN = COUNT * LAMP_W + (COUNT - 1) * GAP
+ORIGIN_X = (W - SPAN) // 2
+ORIGIN_Y = (H - LAMP_H) // 2
+CORE_X = (LAMP_W - CORE_W) // 2
+CORE_Y = ORIGIN_Y + (LAMP_H - CORE_H) // 2
+
+XS = tuple(ORIGIN_X + i * (LAMP_W + GAP) for i in range(COUNT))
 
 
-def scale(red, green, blue, level):
-    return fbutil.pack(
-        red * level // 255,
-        green * level // 255,
-        blue * level // 255,
+def wheel(pos):
+    pos &= 255
+    if pos < 85:
+        return 255 - pos * 3, pos * 3, 0
+    if pos < 170:
+        pos -= 85
+        return 0, 255 - pos * 3, pos * 3
+    pos -= 170
+    return pos * 3, 0, 255 - pos * 3
+
+
+def mix_white(red, green, blue):
+    return (
+        (red + 255) // 2,
+        (green + 255) // 2,
+        (blue + 255) // 2,
     )
 
 
-# Halo, body, core. Cores stay near white so the bar throws light.
-LAMPS = (
-    ((255, 30, 40), (255, 70, 60), (255, 230, 220)),
-    ((20, 255, 60), (80, 255, 120), (230, 255, 230)),
-    ((30, 60, 255), (80, 120, 255), (220, 230, 255)),
-    ((255, 20, 200), (255, 80, 220), (255, 220, 250)),
-    ((255, 140, 0), (255, 190, 40), (255, 250, 210)),
-)
-LEVELS = (150, 220, 255)
+def blob(red, green, blue, height):
+    return bytes(fbutil.pack(red, green, blue)) * height
 
 
-def make_disc(radius, color):
-    pair = bytes(color)
-    cols = []
-    r2 = radius * radius
-    for dx in range(-radius, radius + 1):
-        span = r2 - dx * dx
-        if span < 0:
-            continue
-        height = int(math.sqrt(span))
-        cols.append((dx, -height, pair * (height * 2 + 1)))
-    return tuple(cols)
+BODY = []
+GLOW = []
+for hue in range(256):
+    red, green, blue = wheel(hue)
+    BODY.append(blob(red, green, blue, LAMP_H))
+    core = mix_white(red, green, blue)
+    GLOW.append(blob(core[0], core[1], core[2], CORE_H))
 
-
-DISCS = {}
-for lamp in LAMPS:
-    for red, green, blue in lamp:
-        for level in LEVELS:
-            color = scale(red, green, blue, level)
-            for radius in range(R_MIN // 3, R_MAX + 1):
-                DISCS[(radius, color)] = make_disc(radius, color)
-
-
-def disc(radius, color):
-    if radius < 2:
-        radius = 2
-    if radius > R_MAX:
-        radius = R_MAX
-    got = DISCS.get((radius, color))
-    if got is None:
-        got = make_disc(radius, color)
-        DISCS[(radius, color)] = got
-    return got
-
-
-# One lamp per color, spread across the bar, each with its own pulse.
-ORBS = []
-for index, lamp in enumerate(LAMPS):
-    colors = tuple(scale(red, green, blue, LEVELS[layer]) for layer, (red, green, blue) in enumerate(lamp))
-    ORBS.append({
-        "x": 30 + index * 56,
-        "y": H // 2,
-        "phase": index * 50,
-        "speed": 3 + (index % 3),
-        "colors": colors,
-    })
-
-SINE = [int((math.sin(i * math.pi * 2 / 256) + 1) * 127.5) for i in range(256)]
+STATE = {"hue": 0}
 
 
 def advance():
-    for orb in ORBS:
-        orb["phase"] = (orb["phase"] + orb["speed"]) & 255
+    STATE["hue"] = (STATE["hue"] + 3) & 255
 
 
-def stamp(buf, cx, cy, columns, offs):
-    width = W
-    height = H
-    for dx, y0, blob in columns:
-        x = cx + dx
-        if x < 0 or x >= width:
-            continue
-        y = cy + y0
-        count = len(blob) >> 1
-        src = 0
-        if y < 0:
-            src = -y
-            y = 0
-        if y >= height:
-            continue
-        if y + (count - src) > height:
-            count = height - y + src
-        pixels = count - src
-        if pixels <= 0:
-            continue
-        offset = offs[x] + (y << 1)
-        start = src << 1
-        buf[offset:offset + (pixels << 1)] = blob[start:start + (pixels << 1)]
+def stamp(buf, index, body, glow, offs):
+    x = XS[index]
+    yoff = ORIGIN_Y << 1
+    span = LAMP_H << 1
+    for dx in range(LAMP_W):
+        offset = offs[x + dx] + yoff
+        buf[offset:offset + span] = body
+    cx = x + CORE_X
+    coff = CORE_Y << 1
+    cspan = CORE_H << 1
+    for dx in range(CORE_W):
+        offset = offs[cx + dx] + coff
+        buf[offset:offset + cspan] = glow
 
 
 def draw(buf):
     buf[:] = fbutil.BLANK
     offs = fbutil.COL_OFF
-    sine = SINE
-    for orb in ORBS:
-        radius = R_MIN + sine[orb["phase"]] * (R_MAX - R_MIN) // 255
-        colors = orb["colors"]
-        layers = (
-            (radius, colors[0]),
-            (radius * 2 // 3, colors[1]),
-            (radius // 3, colors[2]),
-        )
-        for size, color in layers:
-            stamp(buf, orb["x"], orb["y"], disc(size, color), offs)
+    hue = STATE["hue"]
+    step = 256 // COUNT
+    for index in range(COUNT):
+        color = (hue + index * step) & 255
+        stamp(buf, index, BODY[color], GLOW[color], offs)
 
 
 if __name__ == "__main__":
