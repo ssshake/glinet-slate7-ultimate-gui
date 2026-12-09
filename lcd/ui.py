@@ -762,6 +762,8 @@ class Screen(object):
             return self.fan_buttons()
         if self.page == "savers":
             return self.show_buttons()
+        if self.page == "savers2":
+            return self.show_buttons_2()
         label = self.status if self.status else "SHUTDOWN PI"
         return (
             ("down", label, PINK, self._cell(0, 0)),
@@ -789,13 +791,24 @@ class Screen(object):
         idle_label = "SCREEN SAVER ON" if self.idle_on else "SCREEN SAVER OFF"
         idle_color = LIME if self.idle_on else ORANGE
         return (
-            ("saversback", "BACK", (58, 66, 96), self._cell(0, 0)),
+            ("idle", idle_label, idle_color, self._cell(0, 0)),
             ("marquee", "MARQUEE", CYAN, self._cell(1, 0)),
             ("matrix", "MATRIX", YELLOW, self._cell(2, 0)),
-            ("starfield", "STARFIELD", (255, 80, 220), self._cell(3, 0)),
+            ("saversnext", "NEXT", (58, 66, 96), self._cell(3, 0)),
+            ("starfield", "STARFIELD", (255, 80, 220), self._cell(0, 1)),
             ("plasma", "PLASMA", ORANGE, self._cell(1, 1)),
             ("mystify", "MYSTIFY", (120, 80, 255), self._cell(2, 1)),
-            ("idle", idle_label, idle_color, self._cell(3, 1)),
+            ("saversback", "BACK", (58, 66, 96), self._cell(3, 1)),
+        )
+
+    def show_buttons_2(self):
+        return (
+            ("party", "PARTY", CYAN, self._cell(0, 0)),
+            ("comet", "COMET", CYAN, self._cell(1, 0)),
+            ("fire", "FIRE", ORANGE, self._cell(2, 0)),
+            ("saversprev", "PREV", (58, 66, 96), self._cell(3, 0)),
+            ("tunnel", "TUNNEL", (120, 80, 255), self._cell(0, 1)),
+            ("saversback", "BACK", (58, 66, 96), self._cell(3, 1)),
         )
 
     def fan_buttons(self):
@@ -883,7 +896,7 @@ class Screen(object):
                 center_line(buf, label, box, (244, 246, 252), SCALE)
 
     def _draw_home(self, buf, only=None, alpha=150):
-        launchers = ("marquee", "matrix", "starfield", "plasma", "mystify")
+        launchers = ("marquee", "matrix", "starfield", "plasma", "mystify", "party", "comet", "fire", "tunnel")
         for name, label, _color, box in self.buttons():
             if only is not None and name != only:
                 continue
@@ -907,7 +920,7 @@ class Screen(object):
             else:
                 fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), alpha)
                 ink = (220, 224, 232)
-            text_scale = 1 if name in ("down", "fan", "idle", "savers", "saversback") else None
+            text_scale = 1 if name in ("down", "fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "fire", "tunnel") else None
             center_text(buf, label, box, ink, text_scale)
 
     def paint_home(self, buf):
@@ -915,6 +928,9 @@ class Screen(object):
 
     def paint_savers(self, buf):
         self._paint_cached("savers", self._draw_home, buf, (bool(self.idle_on),))
+
+    def paint_savers2(self, buf):
+        self._paint_cached("savers2", self._draw_home, buf, ())
 
     def _draw_confirm(self, buf, only=None):
         if only is None:
@@ -976,6 +992,9 @@ class Screen(object):
             return
         if self.page == "savers":
             self.paint_savers(buf)
+            return
+        if self.page == "savers2":
+            self.paint_savers2(buf)
             return
         if self.page == "home":
             self.paint_home(buf)
@@ -1274,6 +1293,10 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
         "starfield": [sys.executable, os.path.join(HERE, "demos", "starfield.py")],
         "plasma": [sys.executable, os.path.join(HERE, "demos", "plasma.py")],
         "mystify": [sys.executable, os.path.join(HERE, "demos", "mystify.py")],
+        "party": [sys.executable, os.path.join(HERE, "demos", "party.py")],
+        "comet": [sys.executable, os.path.join(HERE, "demos", "comet.py")],
+        "fire": [sys.executable, os.path.join(HERE, "demos", "fire.py")],
+        "tunnel": [sys.executable, os.path.join(HERE, "demos", "tunnel.py")],
     }
     if name == "idle":
         toggle_idle(screen)
@@ -1291,6 +1314,12 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
         return
     if name == "saversback":
         screen.page = "home"
+        return
+    if name == "saversnext":
+        screen.page = "savers2"
+        return
+    if name == "saversprev":
+        screen.page = "savers"
         return
     if name.startswith("s") and name[1:].isdigit():
         set_fan_speed(screen, int(name[1:]))
