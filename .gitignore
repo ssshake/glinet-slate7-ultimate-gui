@@ -1,1 +1,3 @@
 *.bin
+tools/screenshots/
+tools/.preview-button-state
