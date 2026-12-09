@@ -360,8 +360,7 @@ def draw(buf):
     _weed(buf, tick)
     frame = (tick // 8) & 1
     for fish in SWIMMERS:
-        # Head is the eye end of the bitmap. That end has to lead.
-        sprites = fish["left"] if fish["speed"] > 0 else fish["right"]
+        sprites = fish["right"] if fish["speed"] > 0 else fish["left"]
         _stamp(buf, sprites[frame], int(fish["x"]), int(fish["y"]))
     for bubble in BUBBLES:
         _bubble(buf, int(bubble["x"]), int(bubble["y"]), bubble["r"])

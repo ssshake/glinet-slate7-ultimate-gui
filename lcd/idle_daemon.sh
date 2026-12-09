@@ -80,9 +80,11 @@ load_conf() {
 	minutes=$(conf_get minutes 1)
 	mode=$(conf_get mode single)
 	show=$(conf_get show text)
-	cycle=$(conf_get cycle "text,starfield,matrix,plasma,fire,tunnel,mystify,party,comet")
+	cycle=$(conf_get cycle "text,starfield,matrix,plasma,life,fish,mystify,party,comet")
 	[ "$show" = marquee ] && show=text
-	cycle=$(printf '%s' "$cycle" | sed 's/marquee/text/g')
+	[ "$show" = fire ] && show=life
+	[ "$show" = tunnel ] && show=fish
+	cycle=$(printf '%s' "$cycle" | sed 's/marquee/text/g; s/fire/life/g; s/tunnel/fish/g')
 	case $minutes in
 		''|*[!0-9]*) minutes=1 ;;
 	esac
@@ -97,7 +99,7 @@ load_conf() {
 
 valid_show() {
 	case "$1" in
-		text|starfield|matrix|plasma|fire|tunnel|mystify|party|comet) return 0 ;;
+		text|starfield|matrix|plasma|life|fish|mystify|party|comet) return 0 ;;
 		*) return 1 ;;
 	esac
 }
@@ -132,8 +134,8 @@ show_busy() {
 	pgrep -f '/root/dagganet/lcd/demos/starfield[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/matrix[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/plasma[.]py' >/dev/null && return 0
-	pgrep -f '/root/dagganet/lcd/demos/fire[.]py' >/dev/null && return 0
-	pgrep -f '/root/dagganet/lcd/demos/tunnel[.]py' >/dev/null && return 0
+	pgrep -f '/root/dagganet/lcd/demos/life[.]py' >/dev/null && return 0
+	pgrep -f '/root/dagganet/lcd/demos/fish[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/mystify[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/party[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/comet[.]py' >/dev/null && return 0
@@ -163,7 +165,7 @@ run_blocking() {
 begin_show() {
 	case "$1" in
 		text) "$DIR/text_marquee.sh" --idle & ;;
-		starfield|matrix|plasma|fire|tunnel|mystify|party|comet)
+		starfield|matrix|plasma|life|fish|mystify|party|comet)
 			python3 "$DIR/demos/$1.py" --idle & ;;
 		*) return 1 ;;
 	esac

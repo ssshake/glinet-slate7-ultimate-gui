@@ -35,8 +35,8 @@ def plot(buf, x, y, lo, hi):
     buf[offset + 1] = hi
 
 
-# Chunky 8x8 cells. Plasma, tunnel, and fire draw this grid, then one
-# column copy per cell instead of one Python write per pixel.
+# Chunky cells. Plasma draws this grid, then one column copy per cell
+# instead of one Python write per pixel.
 BLOCK = 8
 BW = W // BLOCK
 BH = H // BLOCK

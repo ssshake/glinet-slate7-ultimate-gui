@@ -11,8 +11,8 @@ var DEMOS = [
 	{ id: 'starfield', label: 'Starfield' },
 	{ id: 'matrix', label: 'Matrix' },
 	{ id: 'plasma', label: 'Plasma' },
-	{ id: 'fire', label: 'Fire' },
-	{ id: 'tunnel', label: 'Tunnel' },
+	{ id: 'life', label: 'Life' },
+	{ id: 'fish', label: 'Fish' },
 	{ id: 'mystify', label: 'Mystify' },
 	{ id: 'party', label: 'Party' },
 	{ id: 'comet', label: 'Comet' }
@@ -83,7 +83,7 @@ return view.extend({
 				'if [ -f /etc/dagganet-idle.conf ]; then cat /etc/dagganet-idle.conf; fi; ' +
 				'echo __DEMO__; ' +
 				'found=none; ' +
-				'for id in starfield matrix plasma fire tunnel mystify party comet; do ' +
+				'for id in starfield matrix plasma life fish mystify party comet; do ' +
 				'if pgrep -f "/root/dagganet/lcd/demos/${id}[.]py" >/dev/null; then found=$id; break; fi; ' +
 				'done; echo "$found"'
 			]).catch(function() { return { stdout: '0\n__DEMO__\nnone' }; }),
@@ -262,7 +262,7 @@ return view.extend({
 		}, showChoices(showValue));
 		showSelect.value = showValue;
 		var picked = {};
-		String(idle.conf.cycle || 'text,starfield,matrix,plasma,fire,tunnel,mystify,party,comet').split(',').forEach(function(id) {
+		String(idle.conf.cycle || 'text,starfield,matrix,plasma,life,fish,mystify,party,comet').split(',').forEach(function(id) {
 			picked[id] = true;
 		});
 		var cycleBoxes = SHOWS.map(function(item) {
@@ -608,9 +608,21 @@ function parseIdle(stdout) {
 	}
 	if (conf.show === 'marquee')
 		conf.show = 'text';
+	if (conf.show === 'fire')
+		conf.show = 'life';
+	if (conf.show === 'tunnel')
+		conf.show = 'fish';
 	if (conf.cycle)
-		conf.cycle = conf.cycle.split(',').filter(function(id) {
-			return id && id !== 'marquee';
+		conf.cycle = conf.cycle.split(',').map(function(id) {
+			if (id === 'marquee' || !id)
+				return '';
+			if (id === 'fire')
+				return 'life';
+			if (id === 'tunnel')
+				return 'fish';
+			return id;
+		}).filter(function(id) {
+			return id;
 		}).join(',');
 	demo = String(parts[1] || 'none').trim().split('\n')[0] || 'none';
 	if (!demoKnown(demo))
