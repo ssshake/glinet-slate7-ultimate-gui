@@ -243,7 +243,7 @@ WEED = tuple(
 
 
 def _swimmer(sprites, x, y, speed, bob):
-    return {
+    fish = {
         "right": sprites[0],
         "left": sprites[1],
         "x": float(x),
@@ -253,18 +253,26 @@ def _swimmer(sprites, x, y, speed, bob):
         "bob": bob,
         "phase": random.random() * 6.28,
         "width": len(sprites[0][0]),
+        "wander": 0.0,
+        "drift": random.choice((-0.035, 0.035)),
     }
+    bottom = 1
+    for col in sprites[0][0]:
+        for y0, blob in col:
+            bottom = max(bottom, y0 + (len(blob) >> 1))
+    fish["height"] = bottom
+    return fish
 
 
 # Each fish keeps its own depth so they pass instead of stacking.
 SWIMMERS = (
-    _swimmer(MINNOWS, 16, 6, 1.4, 0.8),
-    _swimmer(MINNOWS, 150, 32, -1.15, 0.8),
-    _swimmer(MINNOWS, 80, 58, 1.2, 0.6),
-    _swimmer(PINKS, 190, 10, -0.95, 1.2),
-    _swimmer(CLOWNS, 18, 24, 0.8, 1.3),
-    _swimmer(BLUES, 145, 37, -0.65, 1.1),
-    _swimmer(YELLOWS, 78, 46, 0.5, 0.7),
+    _swimmer(MINNOWS, 16, 6, 1.4, 2.0),
+    _swimmer(MINNOWS, 150, 32, -1.15, 1.8),
+    _swimmer(MINNOWS, 80, 58, 1.2, 1.6),
+    _swimmer(PINKS, 190, 10, -0.95, 2.4),
+    _swimmer(CLOWNS, 18, 24, 0.8, 2.6),
+    _swimmer(BLUES, 145, 37, -0.65, 2.2),
+    _swimmer(YELLOWS, 78, 46, 0.5, 2.0),
 )
 
 BUBBLES = [
@@ -350,18 +358,64 @@ def _bubble(buf, x, y, radius):
     plot(buf, x - radius + 1, y - radius + 1, lo, hi)
 
 
+def _pick_goal(fish):
+    # Turn somewhere along the way, not only at the bezel.
+    lo = 4.0
+    hi = float(W - fish["width"] - 4)
+    reach = random.uniform(55, 150)
+    if fish["speed"] > 0:
+        goal = min(hi, fish["x"] + reach)
+        if goal - fish["x"] < 28:
+            fish["speed"] = -abs(fish["speed"])
+            goal = max(lo, fish["x"] - reach)
+    else:
+        goal = max(lo, fish["x"] - reach)
+        if fish["x"] - goal < 28:
+            fish["speed"] = abs(fish["speed"])
+            goal = min(hi, fish["x"] + reach)
+    fish["goal"] = goal
+
+
+for _fish in SWIMMERS:
+    _pick_goal(_fish)
+
+
 def advance():
     for fish in SWIMMERS:
         fish["x"] += fish["speed"]
-        fish["phase"] += 0.08
+        fish["phase"] += 0.18
         width = fish["width"]
-        if fish["x"] < 1:
-            fish["x"] = 1
-            fish["speed"] = abs(fish["speed"])
-        elif fish["x"] > W - width - 1:
-            fish["x"] = W - width - 1
-            fish["speed"] = -abs(fish["speed"])
-        fish["y"] = fish["home"] + math.sin(fish["phase"]) * fish["bob"]
+        lo = 2.0
+        hi = float(W - width - 2)
+        turn = False
+        if fish["speed"] > 0 and fish["x"] >= fish["goal"]:
+            turn = True
+        elif fish["speed"] < 0 and fish["x"] <= fish["goal"]:
+            turn = True
+        if fish["x"] < lo:
+            fish["x"] = lo
+            turn = True
+        elif fish["x"] > hi:
+            fish["x"] = hi
+            turn = True
+        if turn:
+            fish["speed"] = -fish["speed"]
+            _pick_goal(fish)
+        fish["wander"] += fish["drift"]
+        if fish["wander"] > 6 or fish["wander"] < -6:
+            fish["drift"] = -fish["drift"]
+        top = 1.0
+        bottom = float(H - 8 - fish["height"])
+        base = fish["home"] + fish["wander"]
+        if base < top:
+            base = top
+        elif base > bottom:
+            base = bottom
+        fish["y"] = base + math.sin(fish["phase"]) * fish["bob"]
+        if fish["y"] < top:
+            fish["y"] = top
+        elif fish["y"] > bottom:
+            fish["y"] = bottom
     for bubble in BUBBLES:
         bubble["y"] -= bubble["v"]
         bubble["x"] += math.sin(bubble["y"] * 0.15) * 0.15
