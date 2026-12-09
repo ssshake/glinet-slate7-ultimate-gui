@@ -238,112 +238,55 @@ def _water():
             lo, hi = fbutil.pack(*color)
             buf[start + (y << 1)] = lo
             buf[start + (y << 1) + 1] = hi
-    _oyster(buf, 58, H - 12)
-    _rock(buf, 168, H - 8, 22, 6, (78, 84, 90), (120, 128, 134))
-    _rock(buf, 236, H - 10, 12, 5, (96, 78, 64), (146, 118, 96))
+    _clam(buf, 72, H - 9, 16, 6, (92, 86, 78), (132, 124, 112))
+    _clam(buf, 168, H - 8, 22, 6, (78, 84, 90), (120, 128, 134))
+    _clam(buf, 236, H - 10, 12, 5, (96, 78, 64), (146, 118, 96))
     return buf
 
 
-def _rock(buf, cx, cy, rx, ry, shade, light):
-    offs = fbutil.COL_OFF
-    for y in range(cy - ry, cy + ry + 1):
-        if y < 0 or y >= H:
-            continue
+def _put(buf, x, y, color):
+    if 0 <= x < W and 0 <= y < H:
+        lo, hi = fbutil.pack(*color)
+        start = fbutil.COL_OFF[x] + (y << 1)
+        buf[start] = lo
+        buf[start + 1] = hi
+
+
+def _shift(color, amount):
+    return tuple(max(0, min(255, int(c + amount))) for c in color)
+
+
+def _speckle(x, y, tones):
+    return tones[(x * 7 + y * 13 + (x * y) % 5) % 3]
+
+
+def _grain(r, x, y, tones, ridge, bands):
+    # Speckled shell texture with a growth ridge each time r crosses a band.
+    if int(r * bands) != int((r - 0.1) * bands):
+        return ridge
+    return _speckle(x, y, tones)
+
+
+def _clam(buf, cx, cy, rx, ry, shade, light):
+    # A closed shell: speckled halves with growth ridges, a dark outline, and
+    # a wavy seam along the middle where the two halves meet.
+    upper = (_shift(light, -14), light, _shift(light, 14))
+    lower = (_shift(shade, -14), shade, _shift(shade, 14))
+    ridge = _shift(shade, -22)
+    edge = tuple(c * 11 // 20 for c in shade)
+    grid = {}
+    for y in range(cy - ry + 1, cy + ry):
         dy = (y - cy) / float(ry)
         span = int(rx * math.sqrt(max(0.0, 1.0 - dy * dy)))
         for x in range(cx - span, cx + span + 1):
-            if x < 0 or x >= W:
-                continue
-            color = light if y < cy else shade
-            lo, hi = fbutil.pack(*color)
-            start = offs[x] + (y << 1)
-            buf[start] = lo
-            buf[start + 1] = hi
-
-
-OYSTER_SHELL = ((112, 102, 92), (134, 122, 108), (156, 144, 126))
-OYSTER_RIDGE = (92, 84, 76)
-OYSTER_EDGE = (50, 44, 40)
-NACRE_MID = (238, 230, 240)
-NACRE_RIM = (190, 178, 204)
-PEARL = (250, 250, 246)
-PEARL_SHADE = (198, 200, 214)
-PEARL_SHINE = (255, 255, 255)
-
-
-def _shell(fx, fy, x, y):
-    # Rough outer shell: three noisy tones with growth ridges every few pixels.
-    r = math.sqrt(fx * fx + fy * fy)
-    if int(r * 4.0) != int((r - 0.1) * 4.0):
-        return OYSTER_RIDGE
-    return OYSTER_SHELL[(x * 7 + y * 13 + (x * y) % 5) % 3]
-
-
-def _nacre(r):
-    t = min(1.0, r)
-    return tuple(int(NACRE_MID[i] + (NACRE_RIM[i] - NACRE_MID[i]) * t) for i in range(3))
-
-
-def _ruffle(fx, fy):
-    # Oyster edges are wavy, not a clean ellipse.
-    angle = math.atan2(fy, fx)
-    return 1.0 + 0.09 * math.sin(angle * 9.0) + 0.05 * math.sin(angle * 4.0 + 1.3)
-
-
-def _oyster(buf, cx, cy):
-    # Side view, hinge on the left. The bottom shell is a bowl whose pearly
-    # inside shows; the lid is tipped up around the hinge.
-    rx, ry = 15.0, 7.0
-    lid_ry = 7.5
-    hx, hy = cx - rx + 1.5, float(cy)
-    ca = math.cos(math.radians(40))
-    sa = math.sin(math.radians(40))
-    grid = {}
-    for y in range(cy - 28, cy + 9):
-        for x in range(cx - 19, cx + 20):
-            px = x + 0.5
-            py = y + 0.5
-            fx = (px - cx) / rx
-            fy = (py - cy) / ry
-            r = fx * fx + fy * fy
-            if py >= cy and r <= _ruffle(fx, fy):
-                if r < 0.45 and fy < 0.55:
-                    grid[(x, y)] = _nacre(r / 0.45)
-                else:
-                    grid[(x, y)] = _shell(fx, fy, x, y)
-            lx = px - hx
-            ly = py - hy
-            qx = lx * ca - ly * sa
-            qy = lx * sa + ly * ca
-            gx = (qx - rx) / rx
-            gy = qy / lid_ry
-            if qy <= 0 and gx * gx + gy * gy <= _ruffle(gx, gy):
-                if qy > -2.2:
-                    grid[(x, y)] = _nacre(0.5 + 0.5 * abs(gx))
-                else:
-                    grid[(x, y)] = _shell(gx, gy, x, y)
-    pearl_x, pearl_y, pearl_r = cx + 2.0, cy - 1.0, 2.9
-    for y in range(int(pearl_y - 4), int(pearl_y + 5)):
-        for x in range(int(pearl_x - 4), int(pearl_x + 5)):
-            dx = x + 0.5 - pearl_x
-            dy = y + 0.5 - pearl_y
-            if dx * dx + dy * dy <= pearl_r * pearl_r:
-                grid[(x, y)] = PEARL_SHADE if dx + dy > 1.2 else PEARL
-    shine_x, shine_y = int(pearl_x - 1.2), int(pearl_y - 1.2)
-    grid[(shine_x, shine_y)] = PEARL_SHINE
-    pearl = (PEARL, PEARL_SHADE, PEARL_SHINE)
-    offs = fbutil.COL_OFF
+            fx = (x - cx) / float(rx)
+            r = math.sqrt(fx * fx + dy * dy)
+            grid[(x, y)] = _grain(r, x, y, upper if y < cy else lower, ridge, 2.0)
     for (x, y), color in grid.items():
-        if not (0 <= x < W and 0 <= y < H):
-            continue
-        if color not in pearl and any(
-            (x + ox, y + oy) not in grid for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))
-        ):
-            color = OYSTER_EDGE
-        lo, hi = fbutil.pack(*color)
-        start = offs[x] + (y << 1)
-        buf[start] = lo
-        buf[start + 1] = hi
+        seam = cy + int(round(math.sin((x - cx) * 0.8) * 0.6))
+        if y == seam or any((x + ox, y + oy) not in grid for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+            color = edge
+        _put(buf, x, y, color)
 
 
 BASE = _water()
@@ -363,7 +306,7 @@ WEED = tuple(
     (x0, height, phase, color) + _weed_ink(color)
     for x0, height, phase, color in (
         (24, 34, 0.4, (18, 130, 52)),
-        (92, 26, 1.7, (28, 150, 64)),
+        (46, 26, 1.7, (28, 150, 64)),
         (118, 30, 2.4, (16, 118, 58)),
         (206, 36, 0.8, (22, 142, 48)),
         (252, 24, 2.0, (30, 160, 70)),
