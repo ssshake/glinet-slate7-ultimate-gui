@@ -9,6 +9,7 @@ import glob
 import json
 import math
 import os
+import re
 import select
 import signal
 import struct
@@ -769,6 +770,9 @@ class Screen(object):
         self.meter_shown = None
         self.client_count_shown = -1
         self.clients_shown = None
+        self.ping = None
+        self.ping_rev = 0
+        self.ping_shown = -1
         self.refresh_buttons()
 
     def buttons(self):
@@ -791,6 +795,11 @@ class Screen(object):
             return self.show_buttons_2()
         if self.page == "clients":
             return self.clients_buttons()
+        if self.page == "debug":
+            return (
+                ("pingagain", "PING AGAIN", (58, 66, 96), self._cell(2, 1)),
+                ("debugback", "BACK", (58, 66, 96), self._cell(3, 1)),
+            )
         self.refresh_buttons()
         buttons = []
         slot, spec = self.primary_custom()
@@ -823,6 +832,10 @@ class Screen(object):
         left = self._cell(1, 0)
         right = self._cell(2, 0)
         return (left[0], left[1], right[0] + right[2] - left[0], left[3])
+
+    def rates_box(self):
+        x, y, w, h = self.stats_box()
+        return (x, y, w // 2, h)
 
     def meter_tag(self):
         return (self.up_rate, self.down_rate, self.cpu_pct, self.cpu_c, self.mem_pct)
@@ -1065,6 +1078,9 @@ class Screen(object):
         clock = self.clock_box()
         shade_h = clock[1] + clock[3] - y
         fill_alpha(buf, x, y, w, shade_h, (6, 8, 14), 90)
+        if self.pressed == "debug":
+            rx, ry, rw, rh = self.rates_box()
+            fill_alpha(buf, rx, ry, rw, rh, (8, 10, 16), 150)
         cpu = "--" if self.cpu_pct is None else "%d%%" % self.cpu_pct
         mem = "--" if self.mem_pct is None else "%d%%" % self.mem_pct
         temp = "--C" if self.cpu_c is None else "%dC" % self.cpu_c
@@ -1110,6 +1126,17 @@ class Screen(object):
         self._draw_clients(buf)
         paint_client_lines(buf, self.clients, self.client_page)
         self.clients_shown = tuple(self.clients)
+
+    def paint_debug(self, buf):
+        rev = self.ping_rev
+        self._paint_cached("debug", self._draw_clients, buf, ())
+        left = self._cell(0, 1)
+        right = self._cell(1, 1)
+        big = (left[0], left[1], right[0] + right[2] - left[0], left[3])
+        fill_alpha(buf, 0, 0, W, CLIENT_LIST_H, (6, 8, 14), 110)
+        fill_alpha(buf, big[0], big[1], big[2], big[3], (6, 8, 14), 110)
+        paint_ping(buf, self.ping, big)
+        self.ping_shown = rev
 
     def _draw_confirm(self, buf, only=None):
         if only is None:
@@ -1182,9 +1209,16 @@ class Screen(object):
         if self.page == "clients":
             self.paint_clients(buf)
             return
+        if self.page == "debug":
+            self.paint_debug(buf)
+            return
         self.paint_confirm(buf)
 
     def hit(self, x, y):
+        if self.page == "home":
+            bx, by, bw, bh = self.rates_box()
+            if bx <= x < bx + bw and by <= y < by + bh:
+                return "debug"
         for name, _label, _color, box in self.buttons():
             bx, by, bw, bh = box
             if bx <= x < bx + bw and by <= y < by + bh:
@@ -1384,6 +1418,114 @@ def paint_client_lines(buf, clients, page):
             blit(buf, shown, 4, y, ink, 1)
         blit(buf, ip, ip_x, y, dim, 1)
         y += line_h + gap
+
+
+PING_HOST = "8.8.8.8"
+PING_COUNT = 4
+_PING_TIME = re.compile(r"time[=<]([\d.]+)")
+_PING_SEQ = re.compile(r"(?:icmp_)?seq=(\d+)")
+_PING_TTL = re.compile(r"ttl=(\d+)")
+_PING_SENT = re.compile(r"(\d+) packets transmitted")
+
+
+def start_ping(screen):
+    if screen.ping and screen.ping["phase"] == "running":
+        return
+    state = {"phase": "running", "times": [], "sent": None, "last": "", "error": ""}
+    screen.ping = state
+    screen.ping_rev += 1
+    threading.Thread(target=_ping_worker, args=(screen, state), daemon=True).start()
+
+
+def _ping_worker(screen, state):
+    # -w caps the whole run so a dead uplink cannot hold the page on RUNNING.
+    try:
+        proc = subprocess.Popen(
+            ["ping", "-c", str(PING_COUNT), "-w", "10", PING_HOST],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+    except OSError:
+        state["error"] = "PING NOT FOUND"
+        state["phase"] = "failed"
+        screen.ping_rev += 1
+        return
+    for raw in proc.stdout:
+        line = raw.decode("utf-8", "replace").strip()
+        took = _PING_TIME.search(line)
+        sent = _PING_SENT.search(line)
+        if took:
+            ms = float(took.group(1))
+            state["times"].append(ms)
+            seq = _PING_SEQ.search(line)
+            ttl = _PING_TTL.search(line)
+            parts = []
+            if seq:
+                parts.append("SEQ %s" % seq.group(1))
+            if ttl:
+                parts.append("TTL %s" % ttl.group(1))
+            parts.append("TIME %s MS" % _ms_text(ms))
+            state["last"] = "  ".join(parts)
+        elif sent:
+            state["sent"] = int(sent.group(1))
+        elif line.lower().startswith("ping:"):
+            state["error"] = line[5:].strip()
+        screen.ping_rev += 1
+    proc.wait()
+    state["phase"] = "done" if state["times"] else "failed"
+    screen.ping_rev += 1
+
+
+def _ms_text(ms):
+    if ms < 10:
+        return "%.1f" % ms
+    return "%d" % int(round(ms))
+
+
+def _fit(text, room):
+    while text and text_width(text, 1) > room:
+        text = text[:-1]
+    return text
+
+
+def paint_ping(buf, state, big):
+    ink = (244, 247, 252)
+    dim = (186, 220, 228)
+    line_h = 7
+    gap = 2
+    step = line_h + gap
+    y = max(1, (CLIENT_LIST_H - (4 * line_h + 3 * gap)) // 2)
+    phase = "IDLE" if state is None else state["phase"].upper()
+    status_ink = {"DONE": (120, 230, 110), "FAILED": (255, 110, 90)}.get(phase, dim)
+    blit(buf, "PING " + PING_HOST, 4, y, ink, 1)
+    blit(buf, phase, W - 4 - text_width(phase, 1), y, status_ink, 1)
+    if state is None:
+        return
+    times = list(state["times"])
+    got = len(times)
+    blit(buf, "REPLIES %d/%d" % (got, PING_COUNT), 4, y + step, ink, 1)
+    if state["phase"] != "running":
+        sent = state["sent"] or PING_COUNT
+        loss = "LOSS %d%%" % (100 * max(0, sent - got) // sent)
+        blit(buf, loss, W - 4 - text_width(loss, 1), y + step, ink, 1)
+    if times:
+        rtt = "MIN %s  AVG %s  MAX %s MS" % (
+            _ms_text(min(times)),
+            _ms_text(sum(times) / len(times)),
+            _ms_text(max(times)),
+        )
+        blit(buf, rtt, 4, y + 2 * step, ink, 1)
+    detail = state["error"] or state["last"]
+    if detail:
+        blit(buf, _fit(detail.upper(), W - 8), 4, y + 3 * step, dim, 1)
+    if state["phase"] == "running":
+        headline = "%s MS" % _ms_text(times[-1]) if times else "WAITING"
+    elif times:
+        headline = "AVG %s MS" % _ms_text(sum(times) / len(times))
+    else:
+        headline = "NO REPLY"
+    scale = 2 if text_width(headline, 2) <= big[2] - 8 else 1
+    center_line(buf, headline, big, status_ink if state["phase"] != "running" else ink, scale)
 
 
 def present(fd, buf):
@@ -1970,6 +2112,16 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "clientsback":
         screen.page = "home"
         return
+    if name == "debug":
+        screen.page = "debug"
+        start_ping(screen)
+        return
+    if name == "pingagain":
+        start_ping(screen)
+        return
+    if name == "debugback":
+        screen.page = "home"
+        return
     if name == "clientprev":
         if screen.client_page > 0:
             screen.client_page -= 1
@@ -2091,7 +2243,12 @@ def main():
     try:
         while not stop:
             try:
-                wait = 1.0 if screen.page in ("fan", "home", "clients") else None
+                if screen.page == "debug":
+                    wait = 0.25
+                elif screen.page in ("fan", "home", "clients"):
+                    wait = 1.0
+                else:
+                    wait = None
                 ready, _write, _err = select.select([touch, wake_r], [], [], wait)
                 if not ready:
                     if screen.page == "fan" and not stop:
@@ -2103,6 +2260,9 @@ def main():
                             screen.paint(buf)
                             present(fd, buf)
                     elif screen.page == "clients" and not stop and tuple(screen.clients) != screen.clients_shown:
+                        screen.paint(buf)
+                        present(fd, buf)
+                    elif screen.page == "debug" and not stop and screen.ping_rev != screen.ping_shown:
                         screen.paint(buf)
                         present(fd, buf)
                     continue
