@@ -6,7 +6,7 @@
 var MAX_CHARS = 1000;
 var SYMBOLS = '☺☻▀▄█▌▐░▒▓■□▪▫▬▲►▼◄♫♪↑●♦';
 var symbolNote = null;
-var piNote = null;
+var SECTION = 'border:1px solid rgba(128,128,128,.45);border-radius:8px;padding:.2em 1em .9em;margin:0 0 1.15em;background:rgba(128,128,128,.08)';
 var DEMOS = [
 	{ id: 'starfield', label: 'Starfield' },
 	{ id: 'matrix', label: 'Matrix' },
@@ -106,7 +106,7 @@ return view.extend({
 		var idle = parseIdle(res[3] && res[3].stdout);
 		var list = E('div', {});
 		var preview = E('div', {
-			'style': 'background:#111;color:#eee;padding:.55em .7em;min-height:2.4em;border-radius:4px;white-space:pre-wrap;line-height:1.4'
+			'style': 'background:#111;color:#eee;padding:.9em 1em;min-height:7em;border-radius:6px;white-space:pre-wrap;line-height:1.45;display:flex;align-items:center;flex-wrap:wrap;margin:0 0 1em'
 		});
 
 		self.segments = segments;
@@ -137,7 +137,7 @@ return view.extend({
 				if (!text)
 					continue;
 				any = true;
-				style = 'color:' + cssFor(color) + ';font-family:monospace;font-size:1.35em;font-weight:700;white-space:pre-wrap';
+				style = 'color:' + cssFor(color) + ';font-family:monospace;font-size:1.8em;font-weight:700;white-space:pre-wrap';
 				if (blinkOn)
 					style += ';animation:dagganet-blink .84s linear infinite';
 				preview.appendChild(E('span', { 'style': style }, text.toUpperCase()));
@@ -328,10 +328,11 @@ return view.extend({
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('Dagganet')),
-			E('div', { 'class': 'cbi-section' }, [
+			E('div', { 'class': 'cbi-section', 'style': SECTION }, [
 				E('h3', {}, _('Marquee')),
-				E('p', {}, running ? _('A marquee is running.') : _('No marquee is running.')),
 				E('style', {}, '@keyframes dagganet-blink{0%,49%{opacity:1}50%,100%{opacity:0}}'),
+				preview,
+				E('p', {}, running ? _('A marquee is running.') : _('No marquee is running.')),
 				E('div', {
 					'style': 'display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.25em'
 				}, [
@@ -350,8 +351,6 @@ return view.extend({
 						symbolBar()
 					])
 				]),
-				E('p', {}, _('Preview')),
-				preview,
 				E('div', { 'class': 'cbi-page-actions' }, [
 					E('button', {
 						'class': 'btn cbi-button cbi-button-positive',
@@ -361,19 +360,18 @@ return view.extend({
 					E('button', stopAttrs, _('Stop'))
 				])
 			]),
-			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('Demos')),
+			E('div', { 'class': 'cbi-section', 'style': SECTION }, [
+				E('h3', {}, _('Screensavers')),
 				E('p', {}, idle.demo === 'none'
-					? _('No demo is on the screen.')
+					? _('No screensaver is on the screen.')
 					: _('%s is on the screen.').format(demoLabel(idle.demo))),
 				E('div', {}, demoRows)
 			]),
-			E('div', { 'class': 'cbi-section' }, [
+			E('div', { 'class': 'cbi-section', 'style': SECTION }, [
 				E('h3', {}, _('Idle screensaver')),
 				E('p', {}, idle.running
 					? _('The idle screensaver is enabled.')
 					: _('The idle screensaver is off.')),
-				E('p', {}, _('After the screen is left alone, show a marquee, one demo, or rotate a list. Each item in the list stays up for one minute. A touch brings the normal screen back and the timer starts again. On or off is kept across a reboot.')),
 				field(_('Enable'), E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:0' }, [
 					idleEnable,
 					_('Run while the screen is idle')
@@ -397,22 +395,10 @@ return view.extend({
 					}, _('Save'))
 				])
 			]),
-			E('div', { 'class': 'cbi-section' }, [
+			E('div', { 'class': 'cbi-section', 'style': SECTION }, [
 				E('h3', {}, _('Fan'))
 			].concat(fanBody)),
-			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('Admin')),
-				E('p', {}, _('Soft shutdown of the Raspberry Pi at 10.0.4.2.')),
-				E('div', { 'class': 'cbi-page-actions' }, [
-					E('button', {
-						'class': 'btn cbi-button cbi-button-remove',
-						'type': 'button',
-						'click': ui.createHandlerFn(this, 'poweroffPi')
-					}, _('Shut down Pi'))
-				]),
-				piNote = E('p', { 'style': 'min-height:1.4em;margin:.4em 0 0' }, '')
-			]),
-			E('div', { 'class': 'cbi-section' }, [
+			E('div', { 'class': 'cbi-section', 'style': SECTION }, [
 				E('h3', {}, _('Screen buttons')),
 				E('p', {}, _('The top row of the screen has four optional buttons. Put a script in custom-scripts, then enable a button for it here. shutdown-pi.sh is the Pi shutdown.')),
 				E('p', {}, _('A one-shot runs the script with no arguments. A toggle runs it with on or off. Exit 0 keeps the label, with On or Off on a toggle, or shows OK. Exit 1 shows FAILED. Ask before running opens a yes or no prompt.')),
@@ -601,25 +587,6 @@ return view.extend({
 			'write_one 4 "${16}" "${17}" "${18}" "${19}" "${20}"; ' +
 			'} > "$tmp" && mv "$tmp" /etc/dagganet-buttons.conf'
 		].concat(args)).then(done);
-	},
-
-	poweroffPi: function() {
-		if (!window.confirm(_('Shut down the Raspberry Pi at 10.0.4.2?')))
-			return;
-		if (piNote)
-			piNote.textContent = _('Sending shutdown...');
-		return fs.exec('/bin/sh', [ '/root/dagganet/pi/shutdown.sh' ]).then(function(res) {
-			var msg = String(res.stdout || res.stderr || '').trim();
-			if (!piNote)
-				return;
-			if (res.code !== 0)
-				piNote.textContent = msg || _('Shutdown failed.');
-			else
-				piNote.textContent = _('Shutdown sent to 10.0.4.2.');
-		}).catch(function() {
-			if (piNote)
-				piNote.textContent = _('No reply from the router. On the router, run: cat /tmp/dagganet-pi-shutdown.log');
-		});
 	},
 
 	handleSaveApply: null,
