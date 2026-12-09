@@ -62,30 +62,30 @@ MINNOW = {
     "p": (18, 16, 20),
 }
 
-# Head is on the right. The tail letters sit in the left third.
+# Head is on the right. Only the tail columns wag, so keep "t" in the
+# left columns: forked tail, then a narrow stalk into the body.
 BIG = (
-    "..........tttt...............",
-    "........tttttttfff...........",
-    "......ttttoooooooofff........",
-    "....tttoooossssoooosssfff....",
-    "..tttooooossssooooossssoof...",
-    ".ttooooooooooooooooooohhhef..",
-    "ttoobbbbbbbbbbbbbbbbbohhhepf.",
-    ".ttooooooooooooooooooohhhef..",
-    "..tttooooossssooooossssoof...",
-    "....tttoooossssoooosssfff....",
-    "......ttttoooooooofff........",
-    "........tttttttfff...........",
-    "..........tttt...............",
+    "...............fff.........",
+    "tt...........fffff.........",
+    "ttt.........ffffff.........",
+    ".ttt.....oooosooooosoo.....",
+    "..ttt..oooosshhhhhsshhoo...",
+    "...ttooooossoooooossooeeo..",
+    "....tooooosssooooosssoeppoo",
+    "...ttbbbbbssbbbbbbssbbbbbo.",
+    "..ttt..bbbssbbffbbssbbbb...",
+    ".ttt.....bbsbbbffbbsbb.....",
+    "ttt.........fff..ff........",
+    "tt..........ff.............",
 )
 SMALL = (
-    ".....tt........",
-    "...tttt.oooff..",
-    "..ttttoooooef..",
-    ".ttttooooooepf.",
-    "..ttttoooooef..",
-    "...tttt.oooff..",
-    ".....tt........",
+    "t......ff......",
+    "tt...ooooooo...",
+    ".ttoooohhhhoeo.",
+    ".ttooooooooepoo",
+    ".ttbbbbbbbbbbo.",
+    "tt...bbbbbbb...",
+    "t.......f......",
 )
 
 
@@ -431,7 +431,7 @@ def draw(buf):
     _weed(buf, tick)
     frame = (tick // 8) & 1
     for fish in SWIMMERS:
-        sprites = fish["left"] if fish["speed"] > 0 else fish["right"]
+        sprites = fish["right"] if fish["speed"] > 0 else fish["left"]
         _stamp(buf, sprites[frame], int(fish["x"]), int(fish["y"]))
     for bubble in BUBBLES:
         _bubble(buf, int(bubble["x"]), int(bubble["y"]), bubble["r"])
