@@ -773,6 +773,9 @@ class Screen(object):
         self.ping = None
         self.ping_rev = 0
         self.ping_shown = -1
+        self._home_base = None
+        self._home_plain = None
+        self._home_struct = None
         self.refresh_buttons()
 
     def buttons(self):
@@ -1058,29 +1061,54 @@ class Screen(object):
         return bool(spec and spec["mode"] == "toggle")
 
     def paint_home(self, buf):
+        # A finger only swaps the button. Rebuilding the shaded stats is what made the press late.
+        if self.pressed and self._home_plain is not None:
+            buf[:] = self._home_plain
+            self._stamp_home_press(buf)
+            return
         self.refresh_buttons()
         notes = tuple(self.custom_note.get(slot, "") for slot in range(4))
         toggles = tuple(
             bool(self.custom.get(slot) and self.toggle_on.get(self.custom[slot]["script"]))
             for slot in range(4)
         )
-        self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or "", self._btn_tag, notes, toggles, len(self.clients)))
-        self._paint_meters(buf)
+        struct = (bool(self.idle_on), self.status or "", self._btn_tag, notes, toggles, len(self.clients))
+        if self._home_base is None or self._home_struct != struct:
+            saved = self.pressed
+            self.pressed = None
+            self._paint_cached("home", self._draw_home, buf, struct)
+            x, y, w, _h = self.stats_box()
+            clock = self.clock_box()
+            fill_alpha(buf, x, y, w, clock[1] + clock[3] - y, (6, 8, 14), 90)
+            self._home_base = bytearray(buf)
+            self._home_struct = struct
+            self.pressed = saved
+        else:
+            buf[:] = self._home_base
+        self._paint_meter_text(buf)
         label = clock_text()
         self.clock_shown = label
         self.meter_shown = self.meter_tag()
         self.client_count_shown = len(self.clients)
         center_line(buf, label, self.clock_box(), (236, 242, 248), 3)
+        self._home_plain = bytearray(buf)
+        if self.pressed:
+            self._stamp_home_press(buf)
 
-    def _paint_meters(self, buf):
-        # One shaded panel, drawn after the cache so a new reading does not rebuild the buttons.
-        x, y, w, h = self.stats_box()
-        clock = self.clock_box()
-        shade_h = clock[1] + clock[3] - y
-        fill_alpha(buf, x, y, w, shade_h, (6, 8, 14), 90)
+    def _stamp_home_press(self, buf):
         if self.pressed == "debug":
             rx, ry, rw, rh = self.rates_box()
             fill_alpha(buf, rx, ry, rw, rh, (8, 10, 16), 150)
+            return
+        cache = _PAGE_CACHE.get("home")
+        if not cache:
+            return
+        cols = cache["pressed"].get(self.pressed)
+        if cols:
+            _paste(buf, cols)
+
+    def _paint_meter_text(self, buf):
+        x, y, w, h = self.stats_box()
         cpu = "--" if self.cpu_pct is None else "%d%%" % self.cpu_pct
         mem = "--" if self.mem_pct is None else "%d%%" % self.mem_pct
         temp = "--C" if self.cpu_c is None else "%dC" % self.cpu_c
