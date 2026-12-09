@@ -630,9 +630,9 @@ class Screen(object):
 
     def buttons(self):
         if self.page == "confirm":
-            margin = 3
+            margin = 0
             top = 18
-            gap = 4
+            gap = 1
             height = H - top - margin
             width = (W - margin * 2 - gap) // 2
             return (
@@ -641,8 +641,8 @@ class Screen(object):
             )
         if self.page == "fan":
             return self.fan_buttons()
-        margin = 2
-        gap = 3
+        margin = 0
+        gap = 1
         cell_w = (W - margin * 2 - gap * 3) // 4
         cell_h = (H - margin * 2 - gap) // 2
         def cell(col, row):
@@ -854,12 +854,19 @@ def present(fd, buf):
     fbutil._present(fd, buf)
 
 
+_WAIT_BASE = None
+
+
 def paint_wait(buf, tick):
-    bg = (18, 22, 28)
-    fill(buf, 0, 0, W, H, bg)
+    global _WAIT_BASE
+    if _WAIT_BASE is None:
+        base = bytearray(fbutil.FB_BYTES)
+        paint_backdrop(base)
+        _WAIT_BASE = base
+    buf[:] = _WAIT_BASE
     label = "PLEASE WAIT"
     width = text_width(label)
-    blit(buf, label, max(4, (W - width) // 2), 22, (170, 186, 198))
+    blit(buf, label, max(4, (W - width) // 2), 22, (236, 242, 248))
     track_w = 140
     track_x = (W - track_w) // 2
     track_y = 48
