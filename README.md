@@ -8,6 +8,21 @@ Best of all both UIs can co-exist thanks to using the physical toggle switch to 
 
 ![Home screen](docs/screenshots/home.png)
 
+## Contents
+
+- [Screens](#screens)
+- [Marquee](#marquee-free-digital-signage)
+- [Screen savers](#screen-savers)
+- [Side switch](#side-switch)
+- [Web UI](#web-ui)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Uninstall](#uninstall)
+- [Script buttons](#script-buttons)
+- [Files on the router](#files-on-the-router)
+- [Developing on a desktop](#developing-on-a-desktop)
+- [Layout](#layout)
+
 ## Screens
 
 ### Home
