@@ -6,29 +6,31 @@ import random
 
 import fbutil
 
-# One dark gutter around a lit cell, so the rules read as separate dots.
-PITCH = 4
-LIT = 3
-BW = fbutil.W // PITCH
-BH = fbutil.H // PITCH
+# Big cells, and only a patch of them, centered on the bar.
+PITCH = 8
+LIT = 7
+BW = 22
+BH = 6
 CELLS = BW * BH
+ORIGIN_X = (fbutil.W - BW * PITCH) // 2
+ORIGIN_Y = (fbutil.H - BH * PITCH) // 2
 # Same picture for this many frames, or an empty board, starts a new soup.
 STILL_LIMIT = 36
 
-BG = (5, 8, 16)
-# Young cells flash, then settle into green, then teal as they age.
+BG = (4, 8, 18)
+# Young cells flash white-blue, then settle from bright blue to deep blue.
 LIVE_COLORS = (
-    (232, 255, 196),
-    (150, 240, 80),
-    (64, 210, 72),
-    (28, 168, 96),
-    (18, 124, 118),
+    (214, 236, 255),
+    (120, 196, 255),
+    (48, 144, 240),
+    (24, 92, 214),
+    (14, 48, 156),
 )
 FADE_COLORS = (
-    (16, 52, 36),
-    (14, 36, 28),
-    (10, 22, 22),
-    (7, 14, 18),
+    (22, 52, 110),
+    (14, 34, 78),
+    (10, 22, 52),
+    (6, 12, 28),
 )
 
 _PACKED = {}
@@ -101,27 +103,9 @@ def reseed():
         LIVE[i] = 1 if random.random() < 0.2 else 0
         AGE[i] = 1 if LIVE[i] else 0
         FADE[i] = 0
-    # A pulsar and a glider stay readable while the soup fills in around them.
-    ox = random.randrange(4, max(5, BW - 18))
-    oy = random.randrange(1, max(2, BH - 15))
-    _stamp(_pattern(ox, oy, (
-        "0011100011100",
-        "0000000000000",
-        "1000010100001",
-        "1000010100001",
-        "1000010100001",
-        "0011100011100",
-        "0000000000000",
-        "0011100011100",
-        "1000010100001",
-        "1000010100001",
-        "1000010100001",
-        "0000000000000",
-        "0011100011100",
-    )))
-    gx = random.randrange(0, BW - 3)
-    gy = 0 if oy > BH // 2 else BH - 3
-    _stamp(_pattern(gx, gy, ("010", "001", "111")))
+    # Gliders fit the short grid. The old pulsar was taller than this field.
+    _stamp(_pattern(random.randrange(0, BW - 3), random.randrange(0, BH - 2), ("010", "001", "111")))
+    _stamp(_pattern(random.randrange(0, BW - 3), random.randrange(0, BH - 2), ("111", "100", "010")))
     STILL = 0
     LAST_SIG = -1
 
@@ -213,20 +197,19 @@ def draw(buf):
     blobs = _BLOBS
     bw = BW
     pitch = PITCH
+    lit = LIT
+    ox = ORIGIN_X
     for y in range(BH):
-        dest = (y * pitch) << 1
+        dest = (ORIGIN_Y + y * pitch) << 1
         row = y * bw
-        px = 0
+        px = ox
         for x in range(bw):
             blob = blobs[color[row + x]]
             if blob:
                 span = len(blob)
-                base = offs[px] + dest
-                buf[base:base + span] = blob
-                base = offs[px + 1] + dest
-                buf[base:base + span] = blob
-                base = offs[px + 2] + dest
-                buf[base:base + span] = blob
+                for dx in range(lit):
+                    base = offs[px + dx] + dest
+                    buf[base:base + span] = blob
             px += pitch
 
 

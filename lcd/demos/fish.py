@@ -62,7 +62,7 @@ MINNOW = {
     "p": (18, 16, 20),
 }
 
-# Head is on the right. The tail is the left third and wags as its own frame.
+# Head is on the right. The tail letters sit in the left third.
 BIG = (
     "..........tttt...............",
     "........tttttttfff...........",
@@ -89,29 +89,37 @@ SMALL = (
 )
 
 
-def _mirror_rows(rows):
-    return tuple(row[::-1] for row in rows)
+def _tail_columns(rows):
+    found = set()
+    for row in rows:
+        for x, ch in enumerate(row):
+            if ch == "t":
+                found.add(x)
+    return found
 
 
-def _sprite(rows, colors, wag):
+def _bitmap(rows, colors, wag, flip):
     height = len(rows)
     width = len(rows[0])
-    tail = width // 3
+    tails = _tail_columns(rows)
+    if flip:
+        rows = tuple(row[::-1] for row in rows)
+        tails = set(width - 1 - x for x in tails)
     grid = [[None] * height for _ in range(width)]
     for y, row in enumerate(rows):
         for x, ch in enumerate(row):
             if ch == ".":
                 continue
-            sy = y
-            if x < tail and wag:
-                sy = y + wag
+            sy = y + wag if wag and x in tails else y
             if sy < 0 or sy >= height:
                 continue
             grid[x][sy] = colors.get(ch, colors["o"])
+    eye = (colors["e"], colors["p"])
+    out = [col[:] for col in grid]
     for x in range(width):
         for y in range(height):
             color = grid[x][y]
-            if color is None or color == colors["e"] or color == colors["p"]:
+            if color is None or color in eye:
                 continue
             edge = (
                 x == 0 or y == 0 or x == width - 1 or y == height - 1
@@ -119,20 +127,25 @@ def _sprite(rows, colors, wag):
                 or grid[x][y - 1] is None or grid[x][y + 1] is None
             )
             if edge:
-                r, g, b = color
-                grid[x][y] = (r // 5, g // 5, b // 5)
+                red, green, blue = color
+                out[x][y] = (red // 5, green // 5, blue // 5)
+    return out
+
+
+def _runs(grid):
+    height = len(grid[0])
     cols = []
-    for x in range(width):
+    for col in grid:
         runs = []
         y = 0
         while y < height:
-            if grid[x][y] is None:
+            if col[y] is None:
                 y += 1
                 continue
             y0 = y
             blob = bytearray()
-            while y < height and grid[x][y] is not None:
-                lo, hi = fbutil.pack(*grid[x][y])
+            while y < height and col[y] is not None:
+                lo, hi = fbutil.pack(*col[y])
                 blob.append(lo)
                 blob.append(hi)
                 y += 1
@@ -141,18 +154,20 @@ def _sprite(rows, colors, wag):
     return cols
 
 
-def _pair(rows, colors):
-    right = (_sprite(rows, colors, -1), _sprite(rows, colors, 1))
-    left_rows = _mirror_rows(rows)
-    left = (_sprite(left_rows, colors, -1), _sprite(left_rows, colors, 1))
-    return right, left
+def _faces(rows, colors):
+    right = []
+    left = []
+    for wag in (-1, 1):
+        right.append(_runs(_bitmap(rows, colors, wag, False)))
+        left.append(_runs(_bitmap(rows, colors, wag, True)))
+    return tuple(right), tuple(left)
 
 
-CLOWNS = _pair(BIG, CLOWN)
-BLUES = _pair(BIG, BLUE)
-YELLOWS = _pair(BIG, YELLOW)
-PINKS = _pair(BIG, PINK)
-MINNOWS = _pair(SMALL, MINNOW)
+CLOWNS = _faces(BIG, CLOWN)
+BLUES = _faces(BIG, BLUE)
+YELLOWS = _faces(BIG, YELLOW)
+PINKS = _faces(BIG, PINK)
+MINNOWS = _faces(SMALL, MINNOW)
 
 
 def _water():
@@ -243,9 +258,9 @@ def _swimmer(sprites, x, y, speed, bob):
 
 # Each fish keeps its own depth so they pass instead of stacking.
 SWIMMERS = (
-    _swimmer(MINNOWS, 8, 0, 1.5, 0.5),
-    _swimmer(MINNOWS, 36, 1, 1.4, 0.4),
-    _swimmer(MINNOWS, 64, 0, 1.55, 0.5),
+    _swimmer(MINNOWS, 16, 6, 1.4, 0.8),
+    _swimmer(MINNOWS, 150, 32, -1.15, 0.8),
+    _swimmer(MINNOWS, 80, 58, 1.2, 0.6),
     _swimmer(PINKS, 190, 10, -0.95, 1.2),
     _swimmer(CLOWNS, 18, 24, 0.8, 1.3),
     _swimmer(BLUES, 145, 37, -0.65, 1.1),
@@ -340,10 +355,12 @@ def advance():
         fish["x"] += fish["speed"]
         fish["phase"] += 0.08
         width = fish["width"]
-        if fish["speed"] > 0 and fish["x"] > W + 2:
-            fish["x"] = -width
-        elif fish["speed"] < 0 and fish["x"] < -width - 2:
-            fish["x"] = W + 2
+        if fish["x"] < 1:
+            fish["x"] = 1
+            fish["speed"] = abs(fish["speed"])
+        elif fish["x"] > W - width - 1:
+            fish["x"] = W - width - 1
+            fish["speed"] = -abs(fish["speed"])
         fish["y"] = fish["home"] + math.sin(fish["phase"]) * fish["bob"]
     for bubble in BUBBLES:
         bubble["y"] -= bubble["v"]
@@ -360,7 +377,7 @@ def draw(buf):
     _weed(buf, tick)
     frame = (tick // 8) & 1
     for fish in SWIMMERS:
-        sprites = fish["right"] if fish["speed"] > 0 else fish["left"]
+        sprites = fish["left"] if fish["speed"] > 0 else fish["right"]
         _stamp(buf, sprites[frame], int(fish["x"]), int(fish["y"]))
     for bubble in BUBBLES:
         _bubble(buf, int(bubble["x"]), int(bubble["y"]), bubble["r"])
