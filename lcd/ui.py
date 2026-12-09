@@ -883,7 +883,7 @@ class Screen(object):
 
     def _cell(self, col, row):
         margin = 0
-        gap = 0 if self.page in ("home", "savers", "savers2") else 1
+        gap = 0 if self.page in ("home", "savers", "savers2", "debug") else 1
         span_w = W - margin * 2 - gap * 3
         span_h = H - margin * 2 - gap
         cell_w = span_w // 4
@@ -1131,9 +1131,9 @@ class Screen(object):
         rev = self.ping_rev
         self._paint_cached("debug", self._draw_clients, buf, ())
         left = self._cell(0, 1)
-        right = self._cell(1, 1)
-        big = (left[0], left[1], right[0] + right[2] - left[0], left[3])
-        fill_alpha(buf, 0, 0, W, CLIENT_LIST_H, (6, 8, 14), 110)
+        button = self._cell(2, 1)
+        big = (left[0], left[1], button[0] - left[0], left[3])
+        fill_alpha(buf, 0, 0, W, left[1], (6, 8, 14), 110)
         fill_alpha(buf, big[0], big[1], big[2], big[3], (6, 8, 14), 110)
         paint_ping(buf, self.ping, big)
         self.ping_shown = rev

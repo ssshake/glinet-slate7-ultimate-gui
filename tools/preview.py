@@ -4,17 +4,23 @@
 #   python tools/preview.py
 #   python tools/preview.py --page debug --scale 4
 #   python tools/preview.py --wallpaper some.png --buttons my-buttons.conf
+#   python tools/preview.py --saver fish
+#   python tools/preview.py --saver marquee --marquee my-text.txt
+# Screen saver buttons play the demo in the window. Click to stop it.
 # Keys: S saves a PNG to tools/screenshots, H goes home, Esc quits.
 
 import argparse
 import array
+import glob
 import math
 import os
+import runpy
 import struct
 import subprocess
 import sys
 import threading
 import time
+import traceback
 import types
 import zlib
 
@@ -30,12 +36,24 @@ sys.path.insert(0, os.path.join(ROOT, "lcd"))
 sys.path.insert(0, os.path.join(ROOT, "lcd", "demos"))
 
 import fbutil  # noqa: E402
+import text_marquee  # noqa: E402
 import ui  # noqa: E402
 
 W = ui.W
 H = ui.H
 SHOTS = os.path.join(ROOT, "tools", "screenshots")
+DEMOS = os.path.join(ROOT, "lcd", "demos")
 LAUNCHERS = ("marquee", "matrix", "starfield", "plasma", "mystify", "party", "comet", "life", "fish")
+SAVERS = ("marquee",) + tuple(sorted(
+    os.path.splitext(os.path.basename(path))[0]
+    for path in glob.glob(os.path.join(DEMOS, "*.py"))
+    if not os.path.basename(path).startswith(("_", "fbutil"))
+))
+MARQUEE_SAMPLE = [
+    "aqua:DAGGANET MARQUEE PREVIEW \u266b",
+    "yellow!:BLINKING \u25b2\u25bc",
+    "lime:\u263a \u263b \u2666 \u25cf \u2591\u2592\u2593 \u266a",
+]
 PAGES = ("home", "fan", "savers", "savers2", "clients", "debug", "confirm")
 FAKE_CLIENTS = [
     ("rich-desktop", "192.168.8.101"),
@@ -131,6 +149,107 @@ def install_fakes(screen_state, fake_stats):
     ui.read_wan_rates = read_wan_rates
 
 
+class _Captured(Exception):
+    pass
+
+
+class PlayPlayer(object):
+    # Same timing as fbutil.play: advance() on a fixed step, draw() every frame.
+
+    def __init__(self, draw, advance, step, fps=60):
+        self.draw = draw
+        self.advance = advance
+        self.step = step
+        self.interval = 1.0 / fps
+        self.next_step = None
+
+    def frame(self, buf):
+        now = time.monotonic()
+        if self.next_step is None:
+            self.advance()
+            self.next_step = now + self.step
+        elif now >= self.next_step:
+            self.advance()
+            self.next_step += self.step
+            if self.next_step < now:
+                self.next_step = now + self.step
+        self.draw(buf)
+
+
+class RunPlayer(object):
+    # Same as fbutil.run: draw(buf, tick) at a fixed rate.
+
+    def __init__(self, draw, fps=30):
+        self.draw = draw
+        self.interval = 1.0 / fps
+        self.tick = 0
+
+    def frame(self, buf):
+        self.draw(buf, self.tick)
+        self.tick += 1
+        if len(buf) > fbutil.FB_BYTES:
+            del buf[fbutil.FB_BYTES:]
+        elif len(buf) < fbutil.FB_BYTES:
+            buf.extend(fbutil.BLANK[len(buf):])
+
+
+class MarqueePlayer(object):
+    # Same scroll and blink as text_marquee._play.
+
+    def __init__(self, lines):
+        compiled = text_marquee.compile_text(lines)
+        if not compiled:
+            raise ValueError("nothing to draw in the marquee text")
+        self.on, self.off, self.total, self.blink = compiled
+        self.show = self.on
+        self.offset = self.total
+        self.phase = 0
+        self.interval = text_marquee.SPEED_S
+
+    def frame(self, buf):
+        buf[:] = text_marquee.frame_at(self.show, self.offset)
+        self.offset -= 2
+        if self.offset <= 0:
+            self.offset = self.total
+        if self.blink:
+            self.phase += 1
+            if self.phase >= 12:
+                self.phase = 0
+                self.show = self.off if self.show is self.on else self.on
+
+
+def load_demo(name):
+    # Run the demo as __main__ and catch its fbutil.play/run call, so each
+    # launch starts from fresh module state with the demo's own timing.
+    caught = {}
+
+    def fake_play(draw, advance, step, fps=60):
+        caught["player"] = PlayPlayer(draw, advance, step, fps)
+        raise _Captured()
+
+    def fake_run(draw, fps=30):
+        caught["player"] = RunPlayer(draw, fps)
+        raise _Captured()
+
+    real = fbutil.play, fbutil.run
+    fbutil.play, fbutil.run = fake_play, fake_run
+    try:
+        runpy.run_path(os.path.join(DEMOS, name + ".py"), run_name="__main__")
+    except _Captured:
+        pass
+    finally:
+        fbutil.play, fbutil.run = real
+    if "player" not in caught:
+        raise RuntimeError(name + " never called fbutil.play or fbutil.run")
+    return caught["player"]
+
+
+def load_marquee_lines(path):
+    if path:
+        return text_marquee.load_lines(path)
+    return list(MARQUEE_SAMPLE)
+
+
 def _lut():
     table = []
     for value in range(65536):
@@ -186,6 +305,14 @@ class Preview(object):
         self.held = None
         self.shown = None
         self.fan_at = 0.0
+        self.marquee = args.marquee
+        self.saver = None
+        self.saver_name = ""
+        self.saver_buf = bytearray(fbutil.FB_BYTES)
+        self.saver_frames = 0
+        self.saver_stamp = 0.0
+        self.saver_job = None
+        self.swallow = False
 
         self.root = tk.Tk()
         self.root.title("glinet-lcd preview")
@@ -211,6 +338,8 @@ class Preview(object):
         threading.Thread(target=ui._live_loop, args=(self.screen,), daemon=True).start()
         self.redraw()
         self.root.after(100, self.tick)
+        if args.saver:
+            self.start_saver(args.saver)
 
     def open_page(self, page):
         if page == "confirm":
@@ -231,9 +360,14 @@ class Preview(object):
         )
 
     def redraw(self):
+        if self.saver is not None:
+            return
         self.shown = self.state_tag()
         self.screen.paint(self.buf)
-        self.rgb = to_rgb(self.buf)
+        self.show(self.buf)
+
+    def show(self, buf):
+        self.rgb = to_rgb(buf)
         header = ("P6\n%d %d\n255\n" % (W, H)).encode("ascii")
         image = tk.PhotoImage(data=header + self.rgb, format="PPM")
         if self.scale > 1:
@@ -256,12 +390,20 @@ class Preview(object):
         return x, y
 
     def on_press(self, event):
+        if self.saver is not None:
+            # A touch ends a saver on the panel too. The release that
+            # follows must not press whatever is under the pointer.
+            self.stop_saver()
+            self.swallow = True
+            return
         x, y = self.point(event)
         self.held = self.screen.hit(x, y)
         self.screen.pressed = self.held
         self.redraw()
 
     def on_drag(self, event):
+        if self.swallow:
+            return
         name = self.screen.hit(*self.point(event))
         if name != self.held:
             self.held = name
@@ -269,6 +411,9 @@ class Preview(object):
             self.redraw()
 
     def on_release(self, event):
+        if self.swallow:
+            self.swallow = False
+            return
         x, y = self.point(event)
         chosen = self.held
         self.held = None
@@ -279,18 +424,79 @@ class Preview(object):
 
     def act(self, name, x, y):
         if name in LAUNCHERS:
-            log("would launch screen saver: " + name)
+            self.start_saver(name)
             return
         ui.act(name, self.screen, None, self.buf, x, y, x, y)
 
+    def start_saver(self, name):
+        try:
+            if name == "marquee":
+                player = MarqueePlayer(load_marquee_lines(self.marquee))
+            else:
+                player = load_demo(name)
+        except Exception as exc:
+            traceback.print_exc()
+            log("%s failed to start: %s" % (name, exc))
+            return
+        self.cancel_frame()
+        self.saver = player
+        self.saver_name = name
+        self.saver_buf = bytearray(fbutil.FB_BYTES)
+        self.saver_frames = 0
+        self.saver_stamp = time.monotonic()
+        log("playing %s at %d fps target. Click to stop." % (name, round(1.0 / player.interval)))
+        self.saver_frame()
+
+    def cancel_frame(self):
+        if self.saver_job is not None:
+            self.root.after_cancel(self.saver_job)
+            self.saver_job = None
+
+    def stop_saver(self):
+        if self.saver is None:
+            return
+        self.cancel_frame()
+        log("stopped " + self.saver_name)
+        self.saver = None
+        self.saver_name = ""
+        self.redraw()
+
+    def saver_frame(self):
+        self.saver_job = None
+        player = self.saver
+        if player is None:
+            return
+        start = time.monotonic()
+        try:
+            player.frame(self.saver_buf)
+        except Exception as exc:
+            traceback.print_exc()
+            name = self.saver_name
+            self.stop_saver()
+            log("%s crashed: %s" % (name, exc))
+            return
+        self.show(self.saver_buf)
+        self.saver_frames += 1
+        now = time.monotonic()
+        if now - self.saver_stamp >= 2.0:
+            rate = self.saver_frames / (now - self.saver_stamp)
+            self.status.configure(text="%s  %.1f fps (target %d). Click to stop." % (
+                self.saver_name, rate, round(1.0 / player.interval)))
+            self.saver_frames = 0
+            self.saver_stamp = now
+        wait = player.interval - (now - start)
+        self.saver_job = self.root.after(max(1, int(wait * 1000)), self.saver_frame)
+
     def go_home(self, _event=None):
+        self.stop_saver()
         self.screen.page = "home"
         self.redraw()
 
     def save_shot(self, _event=None):
         if not os.path.isdir(SHOTS):
             os.makedirs(SHOTS)
-        path = os.path.join(SHOTS, "%s-%s.png" % (self.screen.page, time.strftime("%Y%m%d-%H%M%S")))
+        label = self.saver_name or self.screen.page
+        path = os.path.join(SHOTS, "%s-%s.png" % (label, time.strftime("%Y%m%d-%H%M%S")))
         write_png(path, self.rgb)
         log("saved " + os.path.relpath(path, ROOT))
 
@@ -302,6 +508,8 @@ def main():
     parser.add_argument("--wallpaper", help="image to use as the backdrop")
     parser.add_argument("--buttons", help="custom buttons conf, same format as /etc/dagganet-buttons.conf")
     parser.add_argument("--real-stats", action="store_true", help="read real stats instead of fake ones")
+    parser.add_argument("--saver", choices=SAVERS, help="start straight into a screen saver")
+    parser.add_argument("--marquee", help="marquee text file, same format as /etc/dagganet-marquee.txt")
     args = parser.parse_args()
 
     if args.wallpaper:
