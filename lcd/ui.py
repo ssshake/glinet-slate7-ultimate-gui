@@ -188,6 +188,61 @@ def fill_range(buf, x, y, w, h):
 _WALL = None
 _WALL_DONE = False
 _PAGE_CACHE = {}
+_HOME_RAW = "/tmp/dagganet-home.fb"
+_HOME_META = "/tmp/dagganet-home.meta"
+
+
+def _write_all(path, data):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    try:
+        view = memoryview(data)
+        pos = 0
+        while pos < len(view):
+            wrote = os.write(fd, view[pos:])
+            if wrote <= 0:
+                break
+            pos += wrote
+    finally:
+        os.close(fd)
+
+
+def _save_home_snapshot(buf, idle_on, status):
+    if status:
+        return
+    try:
+        _write_all(_HOME_RAW, buf)
+        handle = open(_HOME_META, "w")
+        try:
+            handle.write("1\n" if idle_on else "0\n")
+        finally:
+            handle.close()
+    except OSError:
+        pass
+
+
+def load_home_snapshot(idle_on):
+    # The last real home screen. Showing it is a file read and one write,
+    # so the panel can look ready while the buttons are built again.
+    try:
+        handle = open(_HOME_META, "r")
+        try:
+            idle = handle.read().strip()
+        finally:
+            handle.close()
+        if idle != ("1" if idle_on else "0"):
+            return None
+        if os.path.getsize(_HOME_RAW) != fbutil.FB_BYTES:
+            return None
+        handle = open(_HOME_RAW, "rb")
+        try:
+            data = handle.read()
+        finally:
+            handle.close()
+    except OSError:
+        return None
+    if len(data) != fbutil.FB_BYTES:
+        return None
+    return data
 
 
 def _grab(buf, box):
@@ -750,7 +805,7 @@ class Screen(object):
                 fill(buf, x, y, w, h, color)
                 center_line(buf, label, box, (244, 246, 252), SCALE)
 
-    def _draw_home(self, buf, only=None):
+    def _draw_home(self, buf, only=None, alpha=150):
         shows = ("marquee", "matrix", "starfield", "plasma", "mystify")
         for name, label, _color, box in self.buttons():
             if only is not None and name != only:
@@ -761,22 +816,30 @@ class Screen(object):
                 fill_alpha(buf, x, y, w, h, (8, 10, 16), 190)
                 ink = (255, 255, 255)
             elif name == "down":
-                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26), 150)
+                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26), alpha)
                 ink = (255, 236, 232)
             elif name == "idle" and self.idle_on:
-                fill_vgrad(buf, x, y, w, h, (72, 196, 64), (28, 110, 40), 150)
+                fill_vgrad(buf, x, y, w, h, (72, 196, 64), (28, 110, 40), alpha)
                 ink = (236, 255, 232)
             elif name == "idle":
-                fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22), 150)
+                fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22), alpha)
                 ink = (255, 236, 214)
             elif name in shows:
-                fill_vgrad(buf, x, y, w, h, (78, 138, 150), (32, 72, 86), 150)
+                fill_vgrad(buf, x, y, w, h, (78, 138, 150), (32, 72, 86), alpha)
                 ink = (236, 238, 242)
             else:
-                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150)
+                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), alpha)
                 ink = (220, 224, 232)
             text_scale = 1 if name in ("down", "fan", "idle") else None
             center_text(buf, label, box, ink, text_scale)
+
+    def paint_cheap(self, buf):
+        # Solid buttons, no wallpaper blend. Fast enough to cover the black gap.
+        fill(buf, 0, 0, W, H, (16, 17, 20))
+        saved = self.pressed
+        self.pressed = None
+        self._draw_home(buf, alpha=255)
+        self.pressed = saved
 
     def paint_home(self, buf):
         self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or ""))
@@ -828,6 +891,8 @@ class Screen(object):
             self.pressed = saved
             cache = {"key": key, "base": base, "pressed": pressed}
             _PAGE_CACHE[slot] = cache
+            if slot == "home":
+                _save_home_snapshot(base, self.idle_on, self.status)
         buf[:] = cache["base"]
         cols = cache["pressed"].get(self.pressed)
         if cols:
@@ -1171,10 +1236,16 @@ def main():
     mark_custom()
     if not SWITCH:
         fbutil.gl_screen("stop")
-    fbutil.prime_left_column()
     screen = Screen()
     buf = bytearray(fbutil.FB_BYTES)
     fd = os.open(fbutil.FB_DEV, os.O_RDWR)
+    snap = load_home_snapshot(screen.idle_on)
+    if snap is not None:
+        present(fd, snap)
+    else:
+        cheap = bytearray(fbutil.FB_BYTES)
+        screen.paint_cheap(cheap)
+        present(fd, cheap)
     touch = os.open(fbutil.TOUCH_DEV, os.O_RDONLY)
     x_axis = read_axis(touch, ABS_X)
     y_axis = read_axis(touch, ABS_Y)
