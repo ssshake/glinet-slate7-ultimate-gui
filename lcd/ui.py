@@ -870,7 +870,7 @@ class Screen(object):
 
     def _cell(self, col, row):
         margin = 0
-        gap = 1
+        gap = 0 if self.page in ("home", "savers", "savers2") else 1
         span_w = W - margin * 2 - gap * 3
         span_h = H - margin * 2 - gap
         cell_w = span_w // 4
