@@ -1059,7 +1059,9 @@ class Screen(object):
     def _paint_meters(self, buf):
         # One shaded panel, drawn after the cache so a new reading does not rebuild the buttons.
         x, y, w, h = self.stats_box()
-        fill_alpha(buf, x, y, w, h, (6, 8, 14), 150)
+        clock = self.clock_box()
+        shade_h = clock[1] + clock[3] - y
+        fill_alpha(buf, x, y, w, shade_h, (6, 8, 14), 90)
         cpu = "--" if self.cpu_pct is None else "%d%%" % self.cpu_pct
         mem = "--" if self.mem_pct is None else "%d%%" % self.mem_pct
         temp = "--C" if self.cpu_c is None else "%dC" % self.cpu_c
