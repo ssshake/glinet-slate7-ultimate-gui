@@ -71,12 +71,15 @@ return view.extend({
 			fs.exec('/bin/sh', [ '-c',
 				'raw=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0); echo $((raw / 1000)); ' +
 				'cat /sys/class/thermal/cooling_device0/cur_state 2>/dev/null || echo 0; ' +
-				'if [ -f /var/run/dagganet-fanhold.pid ] && kill -0 "$(cat /var/run/dagganet-fanhold.pid)" 2>/dev/null; then echo 1; else echo 0; fi; ' +
+				'if [ -x /etc/init.d/dagganet-fan ]; then ' +
+				'if [ -f /etc/dagganet-fan.mode ] && grep -qx override /etc/dagganet-fan.mode; then echo 1; else echo 0; fi; ' +
+				'elif [ -f /var/run/dagganet-fanhold.pid ] && kill -0 "$(cat /var/run/dagganet-fanhold.pid)" 2>/dev/null; then echo 1; else echo 0; fi; ' +
 				'cat /etc/dagganet-fan-pwm 2>/dev/null || true'
 			]).catch(function() { return { code: 1, stdout: '' }; }),
 			fs.exec('/bin/sh', [ '-c', 'if [ -s /etc/dagganet-marquee.txt ]; then cat /etc/dagganet-marquee.txt; else cat /tmp/dagganet-marquee.txt 2>/dev/null; fi' ]).catch(function() { return { stdout: '' }; }),
 			fs.exec('/bin/sh', [ '-c',
-				'if [ -f /var/run/dagganet-idle.pid ] && kill -0 "$(cat /var/run/dagganet-idle.pid)" 2>/dev/null; then echo 1; else echo 0; fi; ' +
+				'if [ -f /var/run/dagganet-idle.pid ] && kill -0 "$(cat /var/run/dagganet-idle.pid)" 2>/dev/null; then echo 1; ' +
+				'elif pgrep -f "/root/dagganet/lcd/idle_daemon[.]sh" >/dev/null; then echo 1; else echo 0; fi; ' +
 				'if [ -f /etc/dagganet-idle.conf ]; then cat /etc/dagganet-idle.conf; fi; ' +
 				'echo __DEMO__; ' +
 				'found=none; ' +
@@ -297,7 +300,7 @@ return view.extend({
 				: _('Stock gl_fan is in control.')),
 			E('p', {}, _('CPU %s°C. Fan duty %s / 255.').format(cpu, duty)),
 			field(_('Speed'), speedInput),
-			E('p', {}, _('0 is off, 255 is full. The same write as custom_fan.sh, repeated every 10 seconds.')),
+			E('p', {}, _('0 is off, 255 is full. A set speed is kept and applied again after a reboot. Stock returns the fan to gl_fan.')),
 			E('div', { 'class': 'cbi-page-actions' }, [
 				E('button', {
 					'class': 'btn cbi-button cbi-button-positive',
@@ -361,7 +364,7 @@ return view.extend({
 				E('p', {}, idle.running
 					? _('The idle screensaver is enabled.')
 					: _('The idle screensaver is off.')),
-				E('p', {}, _('After the screen is left alone, show a marquee, one demo, or rotate a list. Each item in the list stays up for one minute. A touch brings the normal screen back and the timer starts again.')),
+				E('p', {}, _('After the screen is left alone, show a marquee, one demo, or rotate a list. Each item in the list stays up for one minute. A touch brings the normal screen back and the timer starts again. On or off is kept across a reboot.')),
 				field(_('Enable'), E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:0' }, [
 					idleEnable,
 					_('Run while the screen is idle')
@@ -497,6 +500,10 @@ return view.extend({
 		return fs.exec('/bin/sh', [ '-c',
 			'printf "%s\\n" ' +
 			'"enabled=$1" "minutes=$2" "mode=$3" "show=$4" "cycle=$5" > /etc/dagganet-idle.conf || exit 1; ' +
+			'if [ -x /etc/init.d/dagganet-idle ]; then ' +
+			'if [ "$1" = 1 ]; then /etc/init.d/dagganet-idle enable; /etc/init.d/dagganet-idle restart || exit 1; ' +
+			'else /etc/init.d/dagganet-idle stop || true; fi; ' +
+			'else ' +
 			'start-stop-daemon -K -p /var/run/dagganet-idle.pid >/dev/null 2>&1 || true; ' +
 			'pids=$(pgrep -f "/root/dagganet/lcd/idle_daemon[.]sh" || true); ' +
 			'for p in $pids; do [ "$p" = "$$" ] || kill $p 2>/dev/null || true; done; ' +
@@ -506,7 +513,7 @@ return view.extend({
 			'start-stop-daemon -S -b -m -p /var/run/dagganet-idle.pid -x /bin/sh -- /root/dagganet/lcd/idle_daemon.sh || exit 1; ' +
 			'sleep 1; ' +
 			'kill -0 "$(cat /var/run/dagganet-idle.pid)" 2>/dev/null || { echo "idle screensaver exited"; exit 1; }; ' +
-			'fi',
+			'fi; fi',
 			'dagganet',
 			enabled ? '1' : '0',
 			mins,

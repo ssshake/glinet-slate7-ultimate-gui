@@ -1059,6 +1059,7 @@ def shutdown_pi(screen, fd, buf):
 IDLE_CONF = "/etc/dagganet-idle.conf"
 IDLE_PID = "/var/run/dagganet-idle.pid"
 IDLE_DAEMON = os.path.join(HERE, "idle_daemon.sh")
+IDLE_SERVICE = "/etc/init.d/dagganet-idle"
 
 
 def idle_running():
@@ -1097,10 +1098,52 @@ def write_idle_enabled(on):
         pass
 
 
+def stop_legacy_idle():
+    subprocess.call(
+        ["start-stop-daemon", "-K", "-p", IDLE_PID],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        out = subprocess.check_output(
+            ["pgrep", "-f", "/root/dagganet/lcd/idle_daemon[.]sh"],
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        out = b""
+    for part in out.split():
+        try:
+            os.kill(int(part), 15)
+        except (OSError, ValueError):
+            pass
+    try:
+        os.unlink(IDLE_PID)
+    except OSError:
+        pass
+
+
 def toggle_idle(screen):
     on = not screen.idle_on
     write_idle_enabled(on)
-    if on:
+    if os.path.isfile(IDLE_SERVICE):
+        if on:
+            subprocess.call(
+                [IDLE_SERVICE, "enable"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            subprocess.call(
+                [IDLE_SERVICE, "restart"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            subprocess.call(
+                [IDLE_SERVICE, "stop"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+    elif on:
         subprocess.call(
             [
                 "start-stop-daemon", "-S", "-b", "-m",
@@ -1110,33 +1153,15 @@ def toggle_idle(screen):
             stderr=subprocess.DEVNULL,
         )
     else:
-        subprocess.call(
-            ["start-stop-daemon", "-K", "-p", IDLE_PID],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        try:
-            out = subprocess.check_output(
-                ["pgrep", "-f", "/root/dagganet/lcd/idle_daemon[.]sh"],
-                stderr=subprocess.DEVNULL,
-            )
-        except (OSError, subprocess.CalledProcessError):
-            out = b""
-        for part in out.split():
-            try:
-                os.kill(int(part), 15)
-            except (OSError, ValueError):
-                pass
-        try:
-            os.unlink(IDLE_PID)
-        except OSError:
-            pass
+        stop_legacy_idle()
     screen.idle_on = idle_running() if on else False
 
 
 FAN_OVERRIDE = os.path.join(os.path.dirname(HERE), "fan", "fan_override.sh")
 FAN_PWM = "/etc/dagganet-fan-pwm"
+FAN_MODE = "/etc/dagganet-fan.mode"
 FAN_HOLD_PID = "/var/run/dagganet-fanhold.pid"
+FAN_SERVICE = "/etc/init.d/dagganet-fan"
 
 
 def read_cpu_c():
@@ -1167,6 +1192,18 @@ def fan_hold_running():
     return True
 
 
+def fan_override_on():
+    # The mode file is the boot setting. Trust it once the service exists,
+    # including the moment before the hold process has written its pid.
+    if os.path.isfile(FAN_SERVICE):
+        try:
+            with open(FAN_MODE, "r") as handle:
+                return handle.read().strip() == "override"
+        except OSError:
+            return False
+    return fan_hold_running()
+
+
 def read_fan_duty():
     try:
         with open(FAN_PWM, "r") as handle:
@@ -1178,7 +1215,7 @@ def read_fan_duty():
 def refresh_fan(screen):
     screen.cpu_c = read_cpu_c()
     screen.rpm = read_rpm()
-    screen.fan_stock = not fan_hold_running()
+    screen.fan_stock = not fan_override_on()
     screen.fan_duty = read_fan_duty()
 
 

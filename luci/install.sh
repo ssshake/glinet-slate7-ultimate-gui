@@ -17,4 +17,6 @@ rm -rf /tmp/luci-modulecache
 
 /etc/init.d/rpcd restart
 
+sh "$DIR/../install-services.sh"
+
 echo "Dagganet is installed. Log out of LuCI and log back in, then open Services -> Dagganet."

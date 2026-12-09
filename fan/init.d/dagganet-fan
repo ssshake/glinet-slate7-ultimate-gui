@@ -1,0 +1,52 @@
+#!/bin/sh /etc/rc.common
+# Fan override. Installed to /etc/init.d/dagganet-fan by install-services.sh.
+# Starts at boot only when /etc/dagganet-fan.mode says override.
+# gl_fan is disabled while that mode is set so the stock curve cannot
+# start later in the boot and overwrite the duty.
+
+START=99
+USE_PROCD=1
+
+MODE=/etc/dagganet-fan.mode
+PWM=/etc/dagganet-fan-pwm
+PID=/var/run/dagganet-fanhold.pid
+HOLD=/root/dagganet/fan/fan_hold.sh
+
+override_on() {
+	val=$(tr -d ' \r\n' < "$MODE" 2>/dev/null || true)
+	[ "$val" = override ]
+}
+
+duty_ok() {
+	pwm=$(tr -d ' \r\n' < "$PWM" 2>/dev/null || true)
+	case "$pwm" in
+	''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$pwm" -le 255 ]
+}
+
+stop_legacy() {
+	if [ -f "$PID" ]; then
+		start-stop-daemon -K -p "$PID" >/dev/null 2>&1 || true
+		rm -f "$PID"
+	fi
+}
+
+start_service() {
+	override_on || return 0
+	duty_ok || return 0
+	/etc/init.d/gl_fan disable 2>/dev/null || true
+	/etc/init.d/gl_fan stop 2>/dev/null || true
+	stop_legacy
+	for p in $(pgrep -f '/root/dagganet/fan/fan_hold[.]sh' || true); do
+		kill "$p" 2>/dev/null || true
+	done
+	procd_open_instance
+	procd_set_param command /bin/sh "$HOLD"
+	procd_set_param respawn
+	procd_close_instance
+}
+
+service_stopped() {
+	stop_legacy
+}

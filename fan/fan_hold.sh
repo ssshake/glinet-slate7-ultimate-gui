@@ -37,6 +37,14 @@ if [ "$1" = "once" ]; then
 	exit 0
 fi
 
+PID_FILE=/var/run/dagganet-fanhold.pid
+printf '%s\n' $$ > "$PID_FILE"
+drop_pid() {
+	pid=$(cat "$PID_FILE" 2>/dev/null || true)
+	[ "$pid" = "$$" ] && rm -f "$PID_FILE"
+}
+trap drop_pid EXIT INT TERM
+
 while true; do
 	apply
 	sleep 10

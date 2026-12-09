@@ -44,15 +44,24 @@ resume_monitor() {
 	fi
 }
 
+PID_FILE=/var/run/dagganet-idle.pid
+
+drop_pid() {
+	pid=$(cat "$PID_FILE" 2>/dev/null || true)
+	[ "$pid" = "$$" ] && rm -f "$PID_FILE"
+}
+
 cleanup() {
 	[ -n "$MON_PID" ] && kill "$MON_PID" 2>/dev/null
 	[ -n "$SHOW_PID" ] && kill "$SHOW_PID" 2>/dev/null
 	wait 2>/dev/null
 	give_screen
+	drop_pid
 	trap - INT TERM EXIT
 	exit 0
 }
 trap cleanup INT TERM EXIT
+printf '%s\n' $$ > "$PID_FILE"
 set -f
 
 conf_get() {

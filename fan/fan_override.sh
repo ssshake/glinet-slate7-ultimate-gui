@@ -1,10 +1,16 @@
 #!/bin/sh
 # fan_override.sh set PWM
 # fan_override.sh stock
+# The duty is stored in /etc/dagganet-fan-pwm.
+# /etc/dagganet-fan.mode is "override" or "stock".
+# When /etc/init.d/dagganet-fan is installed, that service keeps the
+# override across a reboot and keeps gl_fan from starting.
 DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 PID=/var/run/dagganet-fanhold.pid
 PWM_FILE=/etc/dagganet-fan-pwm
+MODE_FILE=/etc/dagganet-fan.mode
 ZONE=/sys/class/thermal/thermal_zone0
+SERVICE=/etc/init.d/dagganet-fan
 
 stop_hold() {
 	if [ -f "$PID" ]; then
@@ -25,18 +31,34 @@ set)
 	esac
 	[ "$pwm" -le 255 ] || { echo "PWM must be 0-255"; exit 2; }
 	printf '%s\n' "$pwm" > "$PWM_FILE"
+	printf '%s\n' override > "$MODE_FILE"
 	/etc/init.d/custom_fan stop 2>/dev/null || true
-	stop_hold
-	/etc/init.d/gl_fan stop 2>/dev/null || true
-	start-stop-daemon -S -b -m -p "$PID" -x /bin/sh -- "$DIR/fan_hold.sh" || exit 1
-	/bin/sh "$DIR/fan_hold.sh" once
+	if [ -x "$SERVICE" ]; then
+		/etc/init.d/gl_fan disable 2>/dev/null || true
+		/etc/init.d/gl_fan stop 2>/dev/null || true
+		"$SERVICE" stop >/dev/null 2>&1 || true
+		stop_hold
+		/bin/sh "$DIR/fan_hold.sh" once
+		"$SERVICE" enable
+		"$SERVICE" start
+	else
+		stop_hold
+		/etc/init.d/gl_fan stop 2>/dev/null || true
+		start-stop-daemon -S -b -m -p "$PID" -x /bin/sh -- "$DIR/fan_hold.sh" || exit 1
+		/bin/sh "$DIR/fan_hold.sh" once
+	fi
 	;;
 stock)
+	printf '%s\n' stock > "$MODE_FILE"
+	if [ -x "$SERVICE" ]; then
+		"$SERVICE" stop >/dev/null 2>&1 || true
+	fi
 	stop_hold
 	/etc/init.d/custom_fan stop 2>/dev/null || true
 	if [ -f "$ZONE/policy" ]; then
 		echo step_wise > "$ZONE/policy" 2>/dev/null || true
 	fi
+	/etc/init.d/gl_fan enable 2>/dev/null || true
 	/etc/init.d/gl_fan start 2>/dev/null || /etc/init.d/gl_fan restart
 	;;
 *)

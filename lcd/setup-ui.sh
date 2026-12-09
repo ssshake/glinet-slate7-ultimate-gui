@@ -48,6 +48,8 @@ uci commit switch-button
 
 /etc/init.d/gl_screen disable
 
+sh "$DIR/../install-services.sh"
+
 echo "Side switch is bound to the event screen."
 echo "On (left) shows the event screen. Off (right) shows the stock screen."
 echo "gl_screen will not start by itself at boot."
