@@ -190,6 +190,16 @@ def prime_left_column():
         mm.close()
 
 
+def flash(buf):
+    # One flush of a finished frame. Used so a transition can show that
+    # picture immediately instead of clearing the panel to black first.
+    with open(FB_DEV, "r+b") as fb:
+        mm = mmap.mmap(fb.fileno(), FB_BYTES)
+        mm[:] = buf
+        mm.flush()
+        mm.close()
+
+
 def _present(fd, buf):
     data = memoryview(buf)
     try:

@@ -15,10 +15,13 @@ import fbutil
 import ui
 
 def animate_until(done):
-    fbutil.prime_left_column()
     buf = bytearray(fbutil.FB_BYTES)
+    # Decode and draw the wallpaper before touching the panel, so the
+    # transition opens on that picture instead of a black frame.
+    ui.paint_wait(buf, 0)
+    fbutil.flash(buf)
     fd = os.open(fbutil.FB_DEV, os.O_RDWR)
-    tick = 0
+    tick = 1
     deadline = time.monotonic() + 20
     try:
         while time.monotonic() < deadline:
