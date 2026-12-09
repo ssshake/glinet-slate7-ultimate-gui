@@ -10,9 +10,9 @@ Best of all both UIs can co-exist thanks to using the physical toggle switch to 
 
 ## Contents
 
-- [Screens](#screens)
-- [Marquee](#marquee-free-digital-signage)
 - [Screen savers](#screen-savers)
+- [Marquee](#marquee-free-digital-signage)
+- [Screens](#screens)
 - [Side switch](#side-switch)
 - [Web UI](#web-ui)
 - [Requirements](#requirements)
@@ -22,6 +22,35 @@ Best of all both UIs can co-exist thanks to using the physical toggle switch to 
 - [Files on the router](#files-on-the-router)
 - [Developing on a desktop](#developing-on-a-desktop)
 - [Layout](#layout)
+
+## Screen savers
+
+|                                                                                                                                                |                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| ![Marquee](docs/screenshots/saver-marquee.gif) **Marquee**: scrolling text in colored, optionally blinking segments, written on the LuCI page. | ![Matrix](docs/screenshots/saver-matrix.gif) **Matrix**: falling green code.                                |
+| ![Starfield](docs/screenshots/saver-starfield.gif) **Starfield**: the Windows 95 classic.                                                      | ![Plasma](docs/screenshots/saver-plasma.gif) **Plasma**: shifting color waves.                              |
+| ![Mystify](docs/screenshots/saver-mystify.gif) **Mystify**: bouncing polygons with trails.                                                     | ![Party](docs/screenshots/saver-party.gif) **Party**: a rainbow light bar.                                  |
+| ![Comet](docs/screenshots/saver-comet.gif) **Comet**: an LED strip with a running head and a cyan tail.                                        | ![Life](docs/screenshots/saver-life.gif) **Life**: Conway's Game of Life, with cells that cool as they age. |
+| ![Fish](docs/screenshots/saver-fish.gif) **Fish**: an aquarium with roaming fish, swaying weed, bubbles and clams.                             | ![Castaway](docs/screenshots/saver-castaway.gif) **Castaway**: a tribute to Johnny Castaway. He fishes, naps, waves at passing ships and sleeps under the stars as the day turns to night. |
+
+The idle screen saver starts after a set number of quiet minutes. It can show one screen saver or rotate through a list.
+
+## Marquee: free digital signage!
+
+![Marquee](docs/screenshots/saver-marquee.gif)
+
+I spend a lot of time behind a booth or table at events and expos, demoing my products, and this travel router is sitting on the table with me anyway. So I turned its screen into a scrolling marquee: free signage for my name, a website, a product or whatever I want people walking past to see.
+
+You write the message on the LuCI page, in **Services → DaGGaNet**:
+
+- Build the text from segments, each with its own color (16 to choose from) and an optional blink. Drag segments to reorder them.
+- A live preview shows how the message will look before it goes on the screen.
+- A grid of symbols (☺ ♫ ▲ ► ● ♦ and more) can be copied into any segment, and each one has its own hand-drawn bitmap on the LCD.
+- **Play** puts it on the screen right away, and **Stop** takes it off. The message can be up to 1000 characters.
+
+![Marquee editor in LuCI](docs/screenshots/marquee.jpg)
+
+Add **Text marquee** to the idle screen saver, and the sign comes back on its own whenever nobody has touched the screen for a few minutes. A tap gets you back to the router UI, and you can also start it from the screen saver menu on the router.
 
 ## Screens
 
@@ -63,35 +92,6 @@ A script button can ask before it runs. On a toggle, the question names the stat
 ![Screen savers, page 2](docs/screenshots/savers2.png)
 
 Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or off. A touch ends any screen saver.
-
-## Marquee: free digital signage!
-
-![Marquee](docs/screenshots/saver-marquee.gif)
-
-I spend a lot of time behind a booth or table at events and expos, demoing my products, and this travel router is sitting on the table with me anyway. So I turned its screen into a scrolling marquee: free signage for my name, a website, a product or whatever I want people walking past to see.
-
-You write the message on the LuCI page, in **Services → DaGGaNet**:
-
-- Build the text from segments, each with its own color (16 to choose from) and an optional blink. Drag segments to reorder them.
-- A live preview shows how the message will look before it goes on the screen.
-- A grid of symbols (☺ ♫ ▲ ► ● ♦ and more) can be copied into any segment, and each one has its own hand-drawn bitmap on the LCD.
-- **Play** puts it on the screen right away, and **Stop** takes it off. The message can be up to 1000 characters.
-
-![Marquee editor in LuCI](docs/screenshots/marquee.jpg)
-
-Add **Text marquee** to the idle screen saver, and the sign comes back on its own whenever nobody has touched the screen for a few minutes. A tap gets you back to the router UI, and you can also start it from the screen saver menu on the router.
-
-## Screen savers
-
-|                                                                                                                                                |                                                                                                             |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| ![Marquee](docs/screenshots/saver-marquee.gif) **Marquee**: scrolling text in colored, optionally blinking segments, written on the LuCI page. | ![Matrix](docs/screenshots/saver-matrix.gif) **Matrix**: falling green code.                                |
-| ![Starfield](docs/screenshots/saver-starfield.gif) **Starfield**: the Windows 95 classic.                                                      | ![Plasma](docs/screenshots/saver-plasma.gif) **Plasma**: shifting color waves.                              |
-| ![Mystify](docs/screenshots/saver-mystify.gif) **Mystify**: bouncing polygons with trails.                                                     | ![Party](docs/screenshots/saver-party.gif) **Party**: a rainbow light bar.                                  |
-| ![Comet](docs/screenshots/saver-comet.gif) **Comet**: an LED strip with a running head and a cyan tail.                                        | ![Life](docs/screenshots/saver-life.gif) **Life**: Conway's Game of Life, with cells that cool as they age. |
-| ![Fish](docs/screenshots/saver-fish.gif) **Fish**: an aquarium with roaming fish, swaying weed, bubbles and clams.                             | ![Castaway](docs/screenshots/saver-castaway.gif) **Castaway**: a tribute to Johnny Castaway. He fishes, naps, waves at passing ships and sleeps under the stars as the day turns to night. |
-
-The idle screen saver starts after a set number of quiet minutes. It can show one screen saver or rotate through a list.
 
 ## Side switch
 
