@@ -77,7 +77,7 @@ sys.path.insert(0, os.path.join(sys.argv[1], "demos"))
 import fbutil
 import ui
 
-LABEL = "PLEASE WAIT"
+LABEL = "LOADING..."
 BAND = (20, 0, 30)
 INK = (255, 230, 0)
 

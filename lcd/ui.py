@@ -141,6 +141,7 @@ class Screen(object):
         self.page = "home"
         self.status = ""
         self.pressed = None
+        self.idle_on = idle_running()
 
     def buttons(self):
         if self.page == "confirm":
@@ -152,21 +153,30 @@ class Screen(object):
                 ("yes", "YES", LIME, (2, top, width, height)),
                 ("no", "NO", ORANGE, (2 + width + gap, top, width, height)),
             )
-        gap = 5
-        side = (W - gap * 3) // 4
-        if side > H:
-            side = H
-        used = side * 4 + gap * 3
-        x0 = (W - used) // 2
-        y0 = (H - side) // 2
-        def cell(col):
-            return (x0 + col * (side + gap), y0, side, side)
+        margin = 3
+        gap = 4
+        shut_w = 74
+        grid_x = margin + shut_w + gap
+        cell_w = (W - grid_x - margin - gap * 2) // 3
+        cell_h = (H - margin * 2 - gap) // 2
+        def cell(col, row):
+            return (
+                grid_x + col * (cell_w + gap),
+                margin + row * (cell_h + gap),
+                cell_w,
+                cell_h,
+            )
         label = self.status if self.status else "SHUT DOWN PI"
+        idle_label = "SCREEN SAVER ON" if self.idle_on else "SCREEN SAVER OFF"
+        idle_color = LIME if self.idle_on else ORANGE
         return (
-            ("down", label, PINK, cell(0)),
-            ("t1", "TEST 1", CYAN, cell(1)),
-            ("t2", "TEST 2", YELLOW, cell(2)),
-            ("t3", "TEST 3", LIME, cell(3)),
+            ("down", label, PINK, (margin, margin, shut_w, H - margin * 2)),
+            ("marquee", "MARQUEE", CYAN, cell(0, 0)),
+            ("matrix", "MATRIX", YELLOW, cell(1, 0)),
+            ("starfield", "STARFIELD", (255, 80, 220), cell(2, 0)),
+            ("plasma", "PLASMA", ORANGE, cell(0, 1)),
+            ("mystify", "MYSTIFY", (120, 80, 255), cell(1, 1)),
+            ("idle", idle_label, idle_color, cell(2, 1)),
         )
 
     def paint(self, buf):
@@ -176,8 +186,14 @@ class Screen(object):
             tw = text_width(title)
             blit(buf, title, max(2, (W - tw) // 2), 2, TITLE)
         for name, label, color, box in self.buttons():
-            fill(buf, box[0], box[1], box[2], box[3], lift(color) if name == self.pressed else color)
-            center_text(buf, label, box, INK)
+            x, y, w, h = box
+            if name == self.pressed:
+                fill(buf, x, y, w, h, (255, 255, 255))
+                fill(buf, x + 4, y + 4, w - 8, h - 8, (0, 0, 0))
+                center_text(buf, label, box, (255, 255, 255))
+            else:
+                fill(buf, x, y, w, h, color)
+                center_text(buf, label, box, INK)
 
     def hit(self, x, y):
         for name, _label, _color, box in self.buttons():
@@ -189,6 +205,14 @@ class Screen(object):
 
 def present(fd, buf):
     fbutil._present(fd, buf)
+
+
+def show_loading(fd, buf):
+    fill(buf, 0, 0, W, H, BG)
+    label = "LOADING..."
+    tw = text_width(label)
+    blit(buf, label, max(2, (W - tw) // 2), (H - 7 * SCALE) // 2, (255, 230, 0))
+    present(fd, buf)
 
 
 def shutdown_pi(screen, fd, buf):
@@ -204,6 +228,84 @@ def shutdown_pi(screen, fd, buf):
     screen.status = "SENT" if status == 0 else "FAILED"
 
 
+IDLE_CONF = "/etc/dagganet-idle.conf"
+IDLE_PID = "/var/run/dagganet-idle.pid"
+IDLE_DAEMON = os.path.join(HERE, "idle_daemon.sh")
+
+
+def idle_running():
+    try:
+        return subprocess.call(
+            ["pgrep", "-f", "/root/dagganet/lcd/idle_daemon[.]sh"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ) == 0
+    except OSError:
+        return False
+
+
+def write_idle_enabled(on):
+    lines = []
+    try:
+        with open(IDLE_CONF, "r") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        lines = []
+    value = "enabled=1" if on else "enabled=0"
+    found = False
+    out = []
+    for line in lines:
+        if line.startswith("enabled="):
+            out.append(value)
+            found = True
+        else:
+            out.append(line)
+    if not found:
+        out.insert(0, value)
+    try:
+        with open(IDLE_CONF, "w") as handle:
+            handle.write("\n".join(out) + "\n")
+    except OSError:
+        pass
+
+
+def toggle_idle(screen):
+    on = not screen.idle_on
+    write_idle_enabled(on)
+    if on:
+        subprocess.call(
+            [
+                "start-stop-daemon", "-S", "-b", "-m",
+                "-p", IDLE_PID, "-x", "/bin/sh", "--", IDLE_DAEMON,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    else:
+        subprocess.call(
+            ["start-stop-daemon", "-K", "-p", IDLE_PID],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            out = subprocess.check_output(
+                ["pgrep", "-f", "/root/dagganet/lcd/idle_daemon[.]sh"],
+                stderr=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            out = b""
+        for part in out.split():
+            try:
+                os.kill(int(part), 15)
+            except (OSError, ValueError):
+                pass
+        try:
+            os.unlink(IDLE_PID)
+        except OSError:
+            pass
+    screen.idle_on = idle_running() if on else False
+
+
 def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "down":
         screen.page = "confirm"
@@ -214,6 +316,25 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "yes":
         shutdown_pi(screen, fd, buf)
         return
+    shows = {
+        "marquee": ["/bin/sh", os.path.join(HERE, "text_marquee.sh")],
+        "matrix": [sys.executable, os.path.join(HERE, "demos", "matrix.py")],
+        "starfield": [sys.executable, os.path.join(HERE, "demos", "starfield.py")],
+        "plasma": [sys.executable, os.path.join(HERE, "demos", "plasma.py")],
+        "mystify": [sys.executable, os.path.join(HERE, "demos", "mystify.py")],
+    }
+    if name == "idle":
+        toggle_idle(screen)
+        return
+    if name in shows:
+        show_loading(fd, buf)
+        subprocess.Popen(
+            shows[name],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        os._exit(0)
 
 
 def map_point(raw_x, raw_y):
