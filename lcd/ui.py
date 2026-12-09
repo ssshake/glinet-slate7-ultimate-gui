@@ -1011,11 +1011,11 @@ class Screen(object):
                 fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22), alpha)
                 ink = (255, 236, 214)
             elif name == "idle" and self.idle_on:
-                fill_vgrad(buf, x, y, w, h, (72, 196, 64), (28, 110, 40), alpha)
+                fill_vgrad(buf, x, y, w, h, (64, 230, 80), (16, 150, 44), alpha)
                 ink = (236, 255, 232)
             elif name == "idle":
-                fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22), alpha)
-                ink = (255, 236, 214)
+                fill_vgrad(buf, x, y, w, h, (240, 48, 56), (150, 16, 28), alpha)
+                ink = (255, 236, 232)
             elif name in launchers or self.page == "home":
                 fill_vgrad(buf, x, y, w, h, (78, 138, 150), (32, 72, 86), alpha)
                 ink = (236, 238, 242)
@@ -1074,7 +1074,8 @@ class Screen(object):
         rx = x + w // 2 + 14
         blit(buf, "CPU %s" % cpu, rx, ty, ink, 1)
         blit(buf, "MEM %s" % mem, rx, ty + step, ink, 1)
-        blit(buf, temp, rx, ty + 2 * step, ink, 1)
+        tw = text_width(temp, 1)
+        blit(buf, temp, x + (w - tw) // 2, ty + 2 * step, ink, 1)
 
     def paint_savers(self, buf):
         self._paint_cached("savers", self._draw_home, buf, (bool(self.idle_on),))
