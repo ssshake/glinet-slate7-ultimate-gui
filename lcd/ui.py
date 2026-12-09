@@ -798,8 +798,6 @@ class Screen(object):
             buttons.append(("c%d" % slot, self.custom_label(slot, spec), (70, 74, 84), self._cell(0, 0)))
         else:
             buttons.append(("e0", "", (70, 74, 84), self._cell(0, 0)))
-        buttons.append(("traffic", self.traffic_label(), (70, 74, 84), self._cell(1, 0)))
-        buttons.append(("meters", self.meters_label(), (70, 74, 84), self._cell(2, 0)))
         buttons.append(("clients", self.clients_label(), (70, 74, 84), self._cell(3, 0)))
         buttons.append(("fan", "FAN", (70, 74, 84), self._cell(0, 1)))
         buttons.append(("savers", "SCREEN SAVERS", (70, 74, 84), self._cell(3, 1)))
@@ -821,14 +819,10 @@ class Screen(object):
     def clients_label(self):
         return "%d CLIENTS" % len(self.clients)
 
-    def traffic_label(self):
-        return "UP %s\nDN %s" % (self.up_rate, self.down_rate)
-
-    def meters_label(self):
-        cpu = "--" if self.cpu_pct is None else "%d%%" % self.cpu_pct
-        temp = "--C" if self.cpu_c is None else "%dC" % self.cpu_c
-        mem = "--" if self.mem_pct is None else "%d%%" % self.mem_pct
-        return "CPU %s\n%s\nMEM %s" % (cpu, temp, mem)
+    def stats_box(self):
+        left = self._cell(1, 0)
+        right = self._cell(2, 0)
+        return (left[0], left[1], right[0] + right[2] - left[0], left[3])
 
     def meter_tag(self):
         return (self.up_rate, self.down_rate, self.cpu_pct, self.cpu_c, self.mem_pct)
@@ -1022,13 +1016,13 @@ class Screen(object):
             elif name == "idle":
                 fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22), alpha)
                 ink = (255, 236, 214)
-            elif name in launchers:
+            elif name in launchers or self.page == "home":
                 fill_vgrad(buf, x, y, w, h, (78, 138, 150), (32, 72, 86), alpha)
                 ink = (236, 238, 242)
             else:
                 fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), alpha)
                 ink = (220, 224, 232)
-            text_scale = 1 if name in ("fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "life", "fish", "clients", "clientsback", "clientprev", "clientnext", "traffic", "meters") or self._custom_slot(name) is not None else None
+            text_scale = 1 if name in ("fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "life", "fish", "clients", "clientsback", "clientprev", "clientnext") or self._custom_slot(name) is not None else None
             center_text(buf, label, box, ink, text_scale)
 
     def _custom_slot(self, name):
@@ -1063,13 +1057,24 @@ class Screen(object):
         center_line(buf, label, self.clock_box(), (236, 242, 248), 3)
 
     def _paint_meters(self, buf):
-        # Drawn after the cached page so a new reading does not rebuild every button.
-        for name, label, _color, box in self.buttons():
-            if name not in ("traffic", "meters"):
-                continue
-            x, y, w, h = box
-            fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150)
-            center_text(buf, label, box, (220, 224, 232), 1)
+        # One shaded panel, drawn after the cache so a new reading does not rebuild the buttons.
+        x, y, w, h = self.stats_box()
+        fill_alpha(buf, x, y, w, h, (6, 8, 14), 150)
+        cpu = "--" if self.cpu_pct is None else "%d%%" % self.cpu_pct
+        mem = "--" if self.mem_pct is None else "%d%%" % self.mem_pct
+        temp = "--C" if self.cpu_c is None else "%dC" % self.cpu_c
+        ink = (236, 242, 248)
+        line_h = 7
+        leading = 3
+        block = 3 * line_h + 2 * leading
+        ty = y + max(0, (h - block) // 2)
+        step = line_h + leading
+        blit(buf, "UP %s" % self.up_rate, x + 16, ty, ink, 1)
+        blit(buf, "DN %s" % self.down_rate, x + 16, ty + step, ink, 1)
+        rx = x + w // 2 + 14
+        blit(buf, "CPU %s" % cpu, rx, ty, ink, 1)
+        blit(buf, "MEM %s" % mem, rx, ty + step, ink, 1)
+        blit(buf, temp, rx, ty + 2 * step, ink, 1)
 
     def paint_savers(self, buf):
         self._paint_cached("savers", self._draw_home, buf, (bool(self.idle_on),))
@@ -1175,8 +1180,6 @@ class Screen(object):
 
     def hit(self, x, y):
         for name, _label, _color, box in self.buttons():
-            if name in ("traffic", "meters"):
-                continue
             bx, by, bw, bh = box
             if bx <= x < bx + bw and by <= y < by + bh:
                 return name
