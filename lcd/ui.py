@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import time
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "demos"))
@@ -118,14 +119,55 @@ def range_color(t):
     return tuple(int(left[i] + (right[i] - left[i]) * local) for i in range(3))
 
 
-def fill_vgrad(buf, x, y, w, h, top, bottom):
+def _unpack(buf, x, y):
+    offset = fbutil.COL_OFF[x] + (y << 1)
+    value = buf[offset] | (buf[offset + 1] << 8)
+    return (
+        ((value >> 11) & 31) * 255 // 31,
+        ((value >> 5) & 63) * 255 // 63,
+        (value & 31) * 255 // 31,
+    )
+
+
+def _blend(buf, x, y, color, alpha):
+    back = _unpack(buf, x, y)
+    mixed = tuple(
+        (color[i] * alpha + back[i] * (255 - alpha)) // 255
+        for i in range(3)
+    )
+    pair = fbutil.pack(mixed[0], mixed[1], mixed[2])
+    offset = fbutil.COL_OFF[x] + (y << 1)
+    buf[offset] = pair[0]
+    buf[offset + 1] = pair[1]
+
+
+def fill_alpha(buf, x, y, w, h, color, alpha):
+    x0 = max(0, x)
+    y0 = max(0, y)
+    x1 = min(W, x + w)
+    y1 = min(H, y + h)
+    for xx in range(x0, x1):
+        for yy in range(y0, y1):
+            _blend(buf, xx, yy, color, alpha)
+
+
+def fill_vgrad(buf, x, y, w, h, top, bottom, alpha=255):
     if w <= 0 or h <= 0:
         return
     last = max(1, h - 1)
     for row in range(h):
         t = row / float(last)
         color = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3))
-        fill(buf, x, y + row, w, 1, color)
+        yy = y + row
+        if alpha >= 255:
+            fill(buf, x, yy, w, 1, color)
+            continue
+        x0 = max(0, x)
+        x1 = min(W, x + w)
+        if yy < 0 or yy >= H:
+            continue
+        for xx in range(x0, x1):
+            _blend(buf, xx, yy, color, alpha)
 
 
 def fill_range(buf, x, y, w, h):
@@ -141,6 +183,375 @@ def fill_range(buf, x, y, w, h):
         pair = bytes(fbutil.pack(color[0], color[1], color[2]))
         offset = offs[xx] + (y << 1)
         buf[offset:offset + span] = pair * h
+
+
+_WALL = None
+_WALL_DONE = False
+_PAGE_CACHE = {}
+
+
+def _grab(buf, box):
+    x, y, w, h = box
+    offs = fbutil.COL_OFF
+    span = h << 1
+    cols = []
+    for xx in range(x, x + w):
+        offset = offs[xx] + (y << 1)
+        cols.append((offset, bytes(buf[offset:offset + span])))
+    return cols
+
+
+def _paste(buf, cols):
+    for offset, blob in cols:
+        buf[offset:offset + len(blob)] = blob
+
+
+def _paeth(a, b, c):
+    p = a + b - c
+    pa = abs(p - a)
+    pb = abs(p - b)
+    pc = abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    if pb <= pc:
+        return b
+    return c
+
+
+def _png_rows(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    pos = 8
+    width = height = bit_depth = color_type = 0
+    chunks = []
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        kind = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            width, height, bit_depth, color_type = struct.unpack(">IIBB", chunk[:10])
+        elif kind == b"IDAT":
+            chunks.append(chunk)
+        elif kind == b"IEND":
+            break
+    if bit_depth != 8 or color_type not in (2, 6):
+        return None
+    channels = 4 if color_type == 6 else 3
+    raw = zlib.decompress(b"".join(chunks))
+    stride = width * channels
+    rows = []
+    index = 0
+    prev = bytearray(stride)
+    for _y in range(height):
+        filt = raw[index]
+        index += 1
+        row = bytearray(raw[index:index + stride])
+        index += stride
+        if filt == 1:
+            for x in range(stride):
+                left = row[x - channels] if x >= channels else 0
+                row[x] = (row[x] + left) & 255
+        elif filt == 2:
+            for x in range(stride):
+                row[x] = (row[x] + prev[x]) & 255
+        elif filt == 3:
+            for x in range(stride):
+                left = row[x - channels] if x >= channels else 0
+                row[x] = (row[x] + ((left + prev[x]) // 2)) & 255
+        elif filt == 4:
+            for x in range(stride):
+                left = row[x - channels] if x >= channels else 0
+                up = prev[x]
+                up_left = prev[x - channels] if x >= channels else 0
+                row[x] = (row[x] + _paeth(left, up, up_left)) & 255
+        prev = row
+        rows.append(row)
+    return width, height, channels, rows
+
+
+def _bmp_rows(data):
+    if data[:2] != b"BM" or len(data) < 54:
+        return None
+    offset = struct.unpack_from("<I", data, 10)[0]
+    width = struct.unpack_from("<i", data, 18)[0]
+    height = struct.unpack_from("<i", data, 22)[0]
+    bpp = struct.unpack_from("<H", data, 28)[0]
+    if bpp != 24 or width <= 0:
+        return None
+    flip = height > 0
+    height = abs(height)
+    stride = ((width * 3 + 3) // 4) * 4
+    rows = []
+    for y in range(height):
+        src = height - 1 - y if flip else y
+        start = offset + src * stride
+        rows.append(data[start:start + width * 3])
+    return width, height, 3, rows, True
+
+
+def _ppm_rows(data):
+    if not data.startswith(b"P6"):
+        return None
+    parts = []
+    i = 0
+    while len(parts) < 4 and i < len(data):
+        if data[i] in b" \t\r\n":
+            i += 1
+            continue
+        if data[i] == ord("#"):
+            while i < len(data) and data[i] not in b"\r\n":
+                i += 1
+            continue
+        start = i
+        while i < len(data) and data[i] not in b" \t\r\n":
+            i += 1
+        parts.append(data[start:i])
+    if len(parts) < 4:
+        return None
+    width = int(parts[1])
+    height = int(parts[2])
+    header = data.find(parts[3]) + len(parts[3])
+    while header < len(data) and data[header] in b" \t\r\n":
+        header += 1
+    need = width * height * 3
+    body = data[header:header + need]
+    if len(body) < need:
+        return None
+    rows = [body[y * width * 3:(y + 1) * width * 3] for y in range(height)]
+    return width, height, 3, rows
+
+
+def _sample_image(decoded):
+    bgr = False
+    if len(decoded) == 5:
+        width, height, channels, rows, bgr = decoded
+    else:
+        width, height, channels, rows = decoded
+
+    def sample(x, y):
+        row = rows[y]
+        i = x * channels
+        if bgr:
+            return row[i + 2], row[i + 1], row[i]
+        return row[i], row[i + 1], row[i + 2]
+
+    return width, height, sample
+
+
+def _fit_wallpaper(width, height, sample):
+    out = bytearray(fbutil.FB_BYTES)
+    scale = max(W / float(width), H / float(height))
+    sw = W / scale
+    sh = H / scale
+    ox = (width - sw) / 2.0
+    oy = (height - sh) / 2.0
+    offs = fbutil.COL_OFF
+    for y in range(H):
+        sy = min(height - 1, int(oy + (y + 0.5) / scale))
+        for x in range(W):
+            sx = min(width - 1, int(ox + (x + 0.5) / scale))
+            pair = fbutil.pack(*sample(sx, sy))
+            offset = offs[x] + (y << 1)
+            out[offset] = pair[0]
+            out[offset + 1] = pair[1]
+    return out
+
+
+def _decode_file(path):
+    try:
+        handle = open(path, "rb")
+    except OSError:
+        return None
+    try:
+        data = handle.read()
+    finally:
+        handle.close()
+    if len(data) == fbutil.FB_BYTES:
+        return bytearray(data)
+    if len(data) == W * H * 2:
+        out = bytearray(fbutil.FB_BYTES)
+        offs = fbutil.COL_OFF
+        for y in range(H):
+            for x in range(W):
+                i = (y * W + x) * 2
+                offset = offs[x] + (y << 1)
+                out[offset] = data[i]
+                out[offset + 1] = data[i + 1]
+        return out
+    decoded = _png_rows(data) or _ppm_rows(data)
+    bmp = _bmp_rows(data)
+    if bmp:
+        decoded = bmp
+    if decoded is None and (data[:2] == b"\xff\xd8" or data[:8] == b"\x89PNG\r\n\x1a\n"):
+        decoded = _decode_external(path)
+    if not decoded:
+        return None
+    width, height, sample = _sample_image(decoded)
+    return _fit_wallpaper(width, height, sample)
+
+
+def _decode_external(path):
+    commands = (
+        ["djpeg", "-pnm", path],
+        ["ffmpeg", "-v", "error", "-i", path, "-f", "image2pipe", "-vcodec", "ppm", "-"],
+    )
+    for cmd in commands:
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            continue
+        if proc.returncode == 0:
+            decoded = _ppm_rows(proc.stdout)
+            if decoded:
+                return decoded
+    return None
+
+
+def _config_text():
+    chunks = []
+    paths = [
+        "/etc/config/gl_screen",
+        "/tmp/gl_screen/active_config",
+        "/tmp/gl_screen/config",
+        "/tmp/gl_screen/config/generic",
+    ]
+    index = 0
+    while index < len(paths):
+        path = paths[index]
+        index += 1
+        if os.path.isdir(path):
+            try:
+                names = os.listdir(path)
+            except OSError:
+                continue
+            for name in names:
+                paths.append(os.path.join(path, name))
+            continue
+        try:
+            handle = open(path, "r")
+        except OSError:
+            continue
+        try:
+            chunks.append(handle.read())
+        finally:
+            handle.close()
+    try:
+        proc = subprocess.run(
+            ["uci", "show", "gl_screen"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        if proc.returncode == 0:
+            chunks.append(proc.stdout.decode("utf-8", "replace"))
+    except OSError:
+        pass
+    return "\n".join(chunks)
+
+
+def _wallpaper_candidates():
+    found = [
+        "/www/images/screen-bg.png",
+        "/overlay/upper/www/images/screen-bg.png",
+        "/etc/gl_screen/wallpaper/custom.jpg",
+        "/etc/gl_screen/wallpaper/custom.png",
+        "/etc/gl_screen/wallpaper/custom.jpeg",
+        "/etc/gl_screen/image/wallpaper.jpg",
+        "/etc/gl_screen/image/wallpaper.png",
+        "/etc/gl_screen/image/custom.jpg",
+        "/etc/gl_screen/image/custom.png",
+        "/etc/gl_screen/wallpaper.jpg",
+        "/etc/gl_screen/wallpaper.png",
+        "/tmp/gl_screen/wallpaper.jpg",
+        "/tmp/gl_screen/wallpaper.png",
+        "/usr/share/gl_screen/wallpaper/custom.jpg",
+        "/usr/share/gl_screen/wallpaper/custom.png",
+    ]
+    text = _config_text()
+    for line in text.splitlines():
+        lower = line.lower()
+        if "wallpaper" not in lower and "lock" not in lower and "background" not in lower:
+            continue
+        for token in line.replace("'", " ").replace('"', " ").replace("=", " ").split():
+            if token.startswith("/") and os.path.isfile(token):
+                found.append(token)
+    roots = (
+        "/etc/gl_screen",
+        "/tmp/gl_screen",
+        "/usr/share/gl_screen",
+        "/usr/share/gl-screen",
+    )
+    names = []
+    for root in roots:
+        for dirpath, _dirs, files in os.walk(root):
+            if any(part in ("font", "fonts", "language", "icon", "icons") for part in dirpath.split("/")):
+                continue
+            for name in files:
+                lower = name.lower()
+                if not lower.endswith((".png", ".jpg", ".jpeg", ".bmp", ".ppm")):
+                    continue
+                if "wallpaper" in lower or "custom" in lower or "lock" in lower:
+                    names.append(os.path.join(dirpath, name))
+
+    def rank(path):
+        lower = path.lower()
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            mtime = 0
+        return (
+            0 if "custom" in lower else 1,
+            0 if "default" not in lower else 1,
+            -mtime,
+        )
+
+    names.sort(key=rank)
+    found.extend(names)
+    return found
+
+
+def load_wallpaper():
+    global _WALL, _WALL_DONE
+    if _WALL_DONE:
+        return _WALL
+    _WALL_DONE = True
+    seen = set()
+    chosen = ""
+    for path in _wallpaper_candidates():
+        if path in seen or not os.path.isfile(path):
+            continue
+        seen.add(path)
+        try:
+            if os.path.getsize(path) < 4096:
+                continue
+        except OSError:
+            continue
+        image = _decode_file(path)
+        if image is not None:
+            _WALL = image
+            chosen = path
+            break
+    try:
+        handle = open("/tmp/dagganet-wallpaper.path", "w")
+        try:
+            handle.write(chosen + "\n")
+        finally:
+            handle.close()
+    except OSError:
+        pass
+    return _WALL
+
+
+def paint_backdrop(buf):
+    wall = load_wallpaper()
+    if wall is None:
+        fill(buf, 0, 0, W, H, (16, 17, 20))
+        return
+    buf[:] = wall
 
 
 def text_width(text, scale=SCALE):
@@ -219,13 +630,14 @@ class Screen(object):
 
     def buttons(self):
         if self.page == "confirm":
+            margin = 3
             top = 18
-            height = H - top - 2
             gap = 4
-            width = (W - 4 - gap) // 2
+            height = H - top - margin
+            width = (W - margin * 2 - gap) // 2
             return (
-                ("yes", "YES", LIME, (2, top, width, height)),
-                ("no", "NO", ORANGE, (2 + width + gap, top, width, height)),
+                ("yes", "YES", LIME, (margin, top, width, height)),
+                ("no", "NO", ORANGE, (margin + width + gap, top, width, height)),
             )
         if self.page == "fan":
             return self.fan_buttons()
@@ -338,51 +750,88 @@ class Screen(object):
                 fill(buf, x, y, w, h, color)
                 center_line(buf, label, box, (244, 246, 252), SCALE)
 
-    def paint_home(self, buf):
-        fill(buf, 0, 0, W, H, (16, 17, 20))
+    def _draw_home(self, buf, only=None):
         shows = ("marquee", "matrix", "starfield", "plasma", "mystify")
         for name, label, _color, box in self.buttons():
+            if only is not None and name != only:
+                continue
             x, y, w, h = box
             pressed = name == self.pressed
             if pressed:
-                fill(buf, x, y, w, h, (8, 10, 16))
+                fill_alpha(buf, x, y, w, h, (8, 10, 16), 190)
                 ink = (255, 255, 255)
             elif name == "down":
-                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26))
+                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26), 150)
                 ink = (255, 236, 232)
             elif name == "idle" and self.idle_on:
-                fill_vgrad(buf, x, y, w, h, (72, 196, 64), (28, 110, 40))
+                fill_vgrad(buf, x, y, w, h, (72, 196, 64), (28, 110, 40), 150)
                 ink = (236, 255, 232)
             elif name == "idle":
-                fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22))
+                fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22), 150)
                 ink = (255, 236, 214)
             elif name in shows:
-                fill_vgrad(buf, x, y, w, h, (78, 138, 150), (32, 72, 86))
+                fill_vgrad(buf, x, y, w, h, (78, 138, 150), (32, 72, 86), 150)
                 ink = (236, 238, 242)
             else:
-                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40))
+                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150)
                 ink = (220, 224, 232)
             text_scale = 1 if name in ("down", "fan", "idle") else None
             center_text(buf, label, box, ink, text_scale)
-        return
 
-    def paint_confirm(self, buf):
-        fill(buf, 0, 0, W, H, (16, 17, 20))
-        title = "SHUT DOWN THE PI?"
-        tw = text_width(title)
-        blit(buf, title, max(2, (W - tw) // 2), 2, (220, 224, 232))
+    def paint_home(self, buf):
+        self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or ""))
+
+    def _draw_confirm(self, buf, only=None):
+        if only is None:
+            title = "SHUT DOWN THE PI?"
+            tw = text_width(title)
+            blit(buf, title, max(2, (W - tw) // 2), 2, (220, 224, 232))
         for name, label, _color, box in self.buttons():
+            if only is not None and name != only:
+                continue
             x, y, w, h = box
             if name == self.pressed:
-                fill(buf, x, y, w, h, (8, 10, 16))
+                fill_alpha(buf, x, y, w, h, (8, 10, 16), 190)
                 ink = (255, 255, 255)
             elif name == "yes":
-                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26))
+                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26), 150)
                 ink = (255, 236, 232)
             else:
-                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40))
+                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150)
                 ink = (220, 224, 232)
             center_text(buf, label, box, ink, SCALE)
+
+    def paint_confirm(self, buf):
+        self._paint_cached("confirm", self._draw_confirm, buf, ())
+
+    def _paint_cached(self, slot, draw, buf, extra):
+        wall = load_wallpaper()
+        key = (slot, extra, id(wall) if wall is not None else 0)
+        cache = _PAGE_CACHE.get(slot)
+        if cache is None or cache["key"] != key:
+            saved = self.pressed
+            self.pressed = None
+            base = bytearray(fbutil.FB_BYTES)
+            paint_backdrop(base)
+            bare = {}
+            buttons = self.buttons()
+            for name, _label, _color, box in buttons:
+                bare[name] = _grab(base, box)
+            draw(base)
+            pressed = {}
+            for name, _label, _color, box in buttons:
+                frame = bytearray(base)
+                _paste(frame, bare[name])
+                self.pressed = name
+                draw(frame, name)
+                pressed[name] = _grab(frame, box)
+            self.pressed = saved
+            cache = {"key": key, "base": base, "pressed": pressed}
+            _PAGE_CACHE[slot] = cache
+        buf[:] = cache["base"]
+        cols = cache["pressed"].get(self.pressed)
+        if cols:
+            _paste(buf, cols)
 
     def paint(self, buf):
         if self.page == "fan":
