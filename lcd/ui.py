@@ -6,6 +6,7 @@
 
 import fcntl
 import glob
+import json
 import math
 import os
 import select
@@ -13,6 +14,7 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 import zlib
 
@@ -705,7 +707,7 @@ def blit(buf, text, x, y, color, scale=SCALE):
 
 
 def center_text(buf, text, box, color, scale=None):
-    lines = text.split()
+    lines = text.split("\n") if "\n" in text else text.split()
     if not lines:
         return
     x, y, w, h = box
@@ -714,7 +716,12 @@ def center_text(buf, text, box, color, scale=None):
         if any(text_width(line, SCALE) > w - 4 for line in lines):
             scale = 1
     line_h = 7 * scale
-    leading = 2
+    if len(lines) == 2:
+        leading = 5
+    elif len(lines) == 3:
+        leading = 3
+    else:
+        leading = 2
     block = len(lines) * line_h + (len(lines) - 1) * leading
     ty = y + max(0, (h - block) // 2)
     for line in lines:
@@ -751,6 +758,17 @@ class Screen(object):
         self.toggle_on = {}
         self._btn_tag = "unset"
         self.clock_shown = ""
+        self.clients = []
+        self.client_page = 0
+        self.cpu_pct = None
+        self.mem_pct = None
+        self.up_rate = "--"
+        self.down_rate = "--"
+        self._cpu_prev = None
+        self._wan_prev = None
+        self.meter_shown = None
+        self.client_count_shown = -1
+        self.clients_shown = None
         self.refresh_buttons()
 
     def buttons(self):
@@ -771,14 +789,18 @@ class Screen(object):
             return self.show_buttons()
         if self.page == "savers2":
             return self.show_buttons_2()
+        if self.page == "clients":
+            return self.clients_buttons()
         self.refresh_buttons()
         buttons = []
-        for slot in range(4):
-            spec = self.custom.get(slot)
-            if spec:
-                buttons.append(("c%d" % slot, self.custom_label(slot, spec), (70, 74, 84), self._cell(slot, 0)))
-            else:
-                buttons.append(("e%d" % slot, "", (70, 74, 84), self._cell(slot, 0)))
+        slot, spec = self.primary_custom()
+        if spec:
+            buttons.append(("c%d" % slot, self.custom_label(slot, spec), (70, 74, 84), self._cell(0, 0)))
+        else:
+            buttons.append(("e0", "", (70, 74, 84), self._cell(0, 0)))
+        buttons.append(("traffic", self.traffic_label(), (70, 74, 84), self._cell(1, 0)))
+        buttons.append(("meters", self.meters_label(), (70, 74, 84), self._cell(2, 0)))
+        buttons.append(("clients", self.clients_label(), (70, 74, 84), self._cell(3, 0)))
         buttons.append(("fan", "FAN", (70, 74, 84), self._cell(0, 1)))
         buttons.append(("savers", "SCREEN SAVERS", (70, 74, 84), self._cell(3, 1)))
         return tuple(buttons)
@@ -788,6 +810,50 @@ class Screen(object):
         savers = self._cell(3, 1)
         x = fan[0] + fan[2]
         return (x, fan[1], savers[0] - x, fan[3])
+
+    def primary_custom(self):
+        for slot in range(4):
+            spec = self.custom.get(slot)
+            if spec:
+                return slot, spec
+        return None, None
+
+    def clients_label(self):
+        return "%d CLIENTS" % len(self.clients)
+
+    def traffic_label(self):
+        return "UP %s\nDN %s" % (self.up_rate, self.down_rate)
+
+    def meters_label(self):
+        cpu = "--" if self.cpu_pct is None else "%d%%" % self.cpu_pct
+        temp = "--C" if self.cpu_c is None else "%dC" % self.cpu_c
+        mem = "--" if self.mem_pct is None else "%d%%" % self.mem_pct
+        return "CPU %s\n%s\nMEM %s" % (cpu, temp, mem)
+
+    def meter_tag(self):
+        return (self.up_rate, self.down_rate, self.cpu_pct, self.cpu_c, self.mem_pct)
+
+    def sample_meters(self):
+        self.cpu_c = read_cpu_c()
+        self.mem_pct = read_mem_pct()
+        self.cpu_pct, self._cpu_prev = read_cpu_pct(self._cpu_prev)
+        self.up_rate, self.down_rate, self._wan_prev = read_wan_rates(
+            self._wan_prev, self.up_rate, self.down_rate
+        )
+
+    def clients_buttons(self):
+        pages = max(1, (len(self.clients) + 3) // 4)
+        if self.client_page >= pages:
+            self.client_page = pages - 1
+        if self.client_page < 0:
+            self.client_page = 0
+        buttons = []
+        if self.client_page > 0:
+            buttons.append(("clientprev", "PREV", (58, 66, 96), self._cell(0, 1)))
+        if self.client_page < pages - 1:
+            buttons.append(("clientnext", "NEXT", (58, 66, 96), self._cell(2, 1)))
+        buttons.append(("clientsback", "BACK", (58, 66, 96), self._cell(3, 1)))
+        return tuple(buttons)
 
     def custom_label(self, slot, spec):
         note = self.custom_note.get(slot, "")
@@ -932,7 +998,7 @@ class Screen(object):
                 center_line(buf, label, box, (244, 246, 252), SCALE)
 
     def _draw_home(self, buf, only=None, alpha=150):
-        launchers = ("marquee", "matrix", "starfield", "plasma", "mystify", "party", "comet", "life", "fish")
+        launchers = ("marquee", "matrix", "starfield", "plasma", "mystify", "party", "comet", "life", "fish", "clients")
         for name, label, _color, box in self.buttons():
             if only is not None and name != only:
                 continue
@@ -962,7 +1028,7 @@ class Screen(object):
             else:
                 fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), alpha)
                 ink = (220, 224, 232)
-            text_scale = 1 if name in ("fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "life", "fish") or self._custom_slot(name) is not None else None
+            text_scale = 1 if name in ("fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "life", "fish", "clients", "clientsback", "clientprev", "clientnext", "traffic", "meters") or self._custom_slot(name) is not None else None
             center_text(buf, label, box, ink, text_scale)
 
     def _custom_slot(self, name):
@@ -988,16 +1054,49 @@ class Screen(object):
             bool(self.custom.get(slot) and self.toggle_on.get(self.custom[slot]["script"]))
             for slot in range(4)
         )
-        self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or "", self._btn_tag, notes, toggles))
+        self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or "", self._btn_tag, notes, toggles, len(self.clients)))
+        self._paint_meters(buf)
         label = clock_text()
         self.clock_shown = label
+        self.meter_shown = self.meter_tag()
+        self.client_count_shown = len(self.clients)
         center_line(buf, label, self.clock_box(), (236, 242, 248), 3)
+
+    def _paint_meters(self, buf):
+        # Drawn after the cached page so a new reading does not rebuild every button.
+        for name, label, _color, box in self.buttons():
+            if name not in ("traffic", "meters"):
+                continue
+            x, y, w, h = box
+            fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150)
+            center_text(buf, label, box, (220, 224, 232), 1)
 
     def paint_savers(self, buf):
         self._paint_cached("savers", self._draw_home, buf, (bool(self.idle_on),))
 
     def paint_savers2(self, buf):
         self._paint_cached("savers2", self._draw_home, buf, ())
+
+    def _draw_clients(self, buf, only=None):
+        for name, label, _color, box in self.buttons():
+            if only is not None and name != only:
+                continue
+            x, y, w, h = box
+            if name == self.pressed:
+                fill_alpha(buf, x, y, w, h, (8, 10, 16), 190)
+                ink = (255, 255, 255)
+            else:
+                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150)
+                ink = (220, 224, 232)
+            center_text(buf, label, box, ink, 1)
+
+    def paint_clients(self, buf):
+        pages = max(1, (len(self.clients) + 3) // 4)
+        if self.client_page >= pages:
+            self.client_page = pages - 1
+        self._paint_cached("clients", self._draw_clients, buf, (self.client_page, len(self.clients)))
+        paint_client_lines(buf, self.clients, self.client_page)
+        self.clients_shown = tuple(self.clients)
 
     def _draw_confirm(self, buf, only=None):
         if only is None:
@@ -1067,10 +1166,15 @@ class Screen(object):
         if self.page == "home":
             self.paint_home(buf)
             return
+        if self.page == "clients":
+            self.paint_clients(buf)
+            return
         self.paint_confirm(buf)
 
     def hit(self, x, y):
         for name, _label, _color, box in self.buttons():
+            if name in ("traffic", "meters"):
+                continue
             bx, by, bw, bh = box
             if bx <= x < bx + bw and by <= y < by + bh:
                 return name
@@ -1092,6 +1196,173 @@ def clock_text():
         hour = 12
     suffix = "AM" if now.tm_hour < 12 else "PM"
     return "%d:%02d %s" % (hour, now.tm_min, suffix)
+
+
+_CLIENTS_AT = 0.0
+_CLIENTS = []
+
+
+def load_clients():
+    global _CLIENTS_AT, _CLIENTS
+    now = time.monotonic()
+    if now - _CLIENTS_AT < 1.0:
+        return _CLIENTS
+    rows = _clients_from_router()
+    if rows is None:
+        rows = _clients_from_neigh()
+    _CLIENTS = rows
+    _CLIENTS_AT = now
+    return _CLIENTS
+
+
+def _clients_from_router():
+    # GL.iNet keeps its own online flag. ARP and the lease file also list
+    # devices that are only reserved or were seen earlier.
+    try:
+        proc = subprocess.run(
+            ["ubus", "call", "clients", "get_list"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    try:
+        data = json.loads(proc.stdout.decode("utf-8", "replace"))
+    except ValueError:
+        return None
+    items = data.get("clients") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return None
+    found = {}
+    for item in items:
+        if not isinstance(item, dict) or not item.get("online"):
+            continue
+        ip = str(item.get("ip") or "")
+        if not ip or ":" in ip:
+            continue
+        name = str(item.get("name") or "")
+        found[ip] = "" if name in ("*", "unknown") else name
+    return [(found[ip], ip) for ip in sorted(found, key=_ip_key)]
+
+
+def _lease_names():
+    names = {}
+    try:
+        handle = open("/tmp/dhcp.leases", "r")
+    except OSError:
+        return names
+    try:
+        for line in handle:
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            host = parts[3]
+            if host in ("*", ""):
+                host = ""
+            names[parts[2]] = host
+    finally:
+        handle.close()
+    return names
+
+
+def _wifi_macs():
+    # Associated stations are online even when the neighbor entry has gone stale.
+    macs = set()
+    try:
+        proc = subprocess.run(
+            ["iw", "dev"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return macs
+    if proc.returncode != 0 or not proc.stdout:
+        return macs
+    ifaces = []
+    for line in proc.stdout.decode("utf-8", "replace").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "Interface":
+            ifaces.append(parts[1])
+    for iface in ifaces:
+        try:
+            dump = subprocess.run(
+                ["iw", "dev", iface, "station", "dump"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if dump.returncode != 0 or not dump.stdout:
+            continue
+        for line in dump.stdout.decode("utf-8", "replace").splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] == "Station":
+                macs.add(parts[1].lower())
+    return macs
+
+
+def _clients_from_neigh():
+    names = _lease_names()
+    online_macs = _wifi_macs()
+    found = {}
+    try:
+        proc = subprocess.run(
+            ["ip", "-4", "neigh", "show"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if proc.returncode != 0 or not proc.stdout:
+        return []
+    for line in proc.stdout.decode("utf-8", "replace").splitlines():
+        parts = line.split()
+        if "dev" not in parts or "lladdr" not in parts:
+            continue
+        ip = parts[0]
+        dev = parts[parts.index("dev") + 1]
+        mac = parts[parts.index("lladdr") + 1].lower()
+        state = parts[-1]
+        if not dev.startswith("br-"):
+            continue
+        if state not in ("REACHABLE", "DELAY", "PROBE") and mac not in online_macs:
+            continue
+        found[ip] = names.get(ip, "")
+    return [(found[ip], ip) for ip in sorted(found, key=_ip_key)]
+
+
+def _ip_key(ip):
+    try:
+        return tuple(int(part) for part in ip.split("."))
+    except ValueError:
+        return (999, 999, 999, 999)
+
+
+def paint_client_lines(buf, clients, page):
+    chunk = clients[page * 4:(page + 1) * 4]
+    if not chunk:
+        center_line(buf, "NONE", (0, 0, W, 37), (236, 242, 248), 1)
+        return
+    ink = (236, 242, 248)
+    dim = (170, 206, 216)
+    for index, (host, ip) in enumerate(chunk):
+        y = 2 + index * 9
+        if not host:
+            blit(buf, ip, 2, y, ink, 1)
+            continue
+        ip_w = text_width(ip, 1)
+        room = W - ip_w - 10
+        shown = host
+        while shown and text_width(shown, 1) > room:
+            shown = shown[:-1]
+        blit(buf, shown, 2, y, ink, 1)
+        blit(buf, ip, W - ip_w - 2, y, dim, 1)
 
 
 def present(fd, buf):
@@ -1270,6 +1541,132 @@ def read_cpu_c():
             return int(handle.read().strip()) // 1000
     except (OSError, ValueError):
         return None
+
+
+def read_mem_pct():
+    total = None
+    avail = None
+    try:
+        handle = open("/proc/meminfo", "r")
+    except OSError:
+        return None
+    try:
+        for line in handle:
+            if line.startswith("MemTotal:"):
+                total = int(line.split()[1])
+            elif line.startswith("MemAvailable:"):
+                avail = int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+    finally:
+        handle.close()
+    if not total or avail is None:
+        return None
+    used = total - avail
+    if used < 0:
+        used = 0
+    return used * 100 // total
+
+
+def read_cpu_pct(prev):
+    try:
+        handle = open("/proc/stat", "r")
+    except OSError:
+        return None, prev
+    try:
+        parts = handle.readline().split()
+    finally:
+        handle.close()
+    try:
+        nums = [int(part) for part in parts[1:]]
+    except ValueError:
+        return None, prev
+    if len(nums) < 4:
+        return None, prev
+    idle = nums[3] + (nums[4] if len(nums) > 4 else 0)
+    total = sum(nums)
+    if prev is None or total <= prev[0]:
+        held = None if prev is None else prev[2]
+        return held, (total, idle, held)
+    spent = total - prev[0]
+    idle_d = idle - prev[1]
+    if idle_d < 0:
+        idle_d = 0
+    pct = int(round(100 * (spent - idle_d) / float(spent)))
+    if pct < 0:
+        pct = 0
+    elif pct > 100:
+        pct = 100
+    return pct, (total, idle, pct)
+
+
+def _rate_text(per_sec):
+    if per_sec < 0:
+        per_sec = 0
+    value = float(per_sec)
+    suffix = "B"
+    for step, name in ((1024, "K"), (1024, "M"), (1024, "G")):
+        if value < 1024:
+            break
+        value /= step
+        suffix = name
+    if suffix == "B" or value >= 10:
+        return "%d%s" % (int(value), suffix)
+    text = "%.1f" % value
+    if text.endswith(".0"):
+        text = text[:-2]
+    return text + suffix
+
+
+def _iface_bytes(dev):
+    base = "/sys/class/net/%s/statistics/" % dev
+    try:
+        with open(base + "tx_bytes", "r") as handle:
+            tx = int(handle.read().strip())
+        with open(base + "rx_bytes", "r") as handle:
+            rx = int(handle.read().strip())
+    except (OSError, ValueError):
+        return None, None
+    return tx, rx
+
+
+def _wan_device():
+    try:
+        handle = open("/proc/net/route", "r")
+    except OSError:
+        return None
+    try:
+        handle.readline()
+        for line in handle:
+            parts = line.split()
+            if len(parts) >= 2 and parts[1] == "00000000" and not parts[0].startswith("br-"):
+                return parts[0]
+    finally:
+        handle.close()
+    return None
+
+
+def read_wan_rates(prev, up, down):
+    # prev is (time, tx, rx, dev, dev_at). tx on the uplink is upload.
+    now = time.monotonic()
+    dev = None if prev is None else prev[3]
+    dev_at = 0.0 if prev is None else prev[4]
+    if not dev or now - dev_at > 15:
+        found = _wan_device()
+        if found:
+            dev = found
+        dev_at = now
+    if not dev:
+        return "--", "--", None
+    tx, rx = _iface_bytes(dev)
+    if tx is None:
+        return "--", "--", (now, None, None, dev, dev_at)
+    if prev is None or prev[1] is None or prev[3] != dev:
+        return up, down, (now, tx, rx, dev, dev_at)
+    dt = now - prev[0]
+    if dt < 0.4:
+        return up, down, prev
+    return _rate_text((tx - prev[1]) / dt), _rate_text((rx - prev[2]) / dt), (now, tx, rx, dev, dev_at)
 
 
 def read_rpm():
@@ -1541,6 +1938,20 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "saversprev":
         screen.page = "savers"
         return
+    if name == "clients":
+        screen.client_page = 0
+        screen.page = "clients"
+        return
+    if name == "clientsback":
+        screen.page = "home"
+        return
+    if name == "clientprev":
+        if screen.client_page > 0:
+            screen.client_page -= 1
+        return
+    if name == "clientnext":
+        screen.client_page += 1
+        return
     if name.startswith("s") and name[1:].isdigit():
         set_fan_speed(screen, int(name[1:]))
         return
@@ -1576,6 +1987,20 @@ def map_point(raw_x, raw_y):
     elif y >= H:
         y = H - 1
     return x, y
+
+
+def _live_loop(screen):
+    # Stat and client reads stay off the touch loop. ubus can take a while.
+    while True:
+        try:
+            screen.clients = load_clients()
+        except Exception:
+            pass
+        time.sleep(1.0)
+        try:
+            screen.sample_meters()
+        except Exception:
+            pass
 
 
 def note_touch():
@@ -1618,6 +2043,8 @@ def main():
     if not SWITCH:
         fbutil.gl_screen("stop")
     screen = Screen()
+    screen.sample_meters()
+    threading.Thread(target=_live_loop, args=(screen,), daemon=True).start()
     buf = bytearray(fbutil.FB_BYTES)
     fd = os.open(fbutil.FB_DEV, os.O_RDWR)
     snap = load_home_snapshot(screen.idle_on, screen._btn_tag)
@@ -1639,14 +2066,18 @@ def main():
     try:
         while not stop:
             try:
-                wait = 1.0 if screen.page in ("fan", "home") else None
+                wait = 1.0 if screen.page in ("fan", "home", "clients") else None
                 ready, _write, _err = select.select([touch, wake_r], [], [], wait)
                 if not ready:
                     if screen.page == "fan" and not stop:
                         refresh_fan(screen)
                         screen.paint(buf)
                         present(fd, buf)
-                    elif screen.page == "home" and not stop and clock_text() != screen.clock_shown:
+                    elif screen.page == "home" and not stop:
+                        if clock_text() != screen.clock_shown or len(screen.clients) != screen.client_count_shown or screen.meter_tag() != screen.meter_shown:
+                            screen.paint(buf)
+                            present(fd, buf)
+                    elif screen.page == "clients" and not stop and tuple(screen.clients) != screen.clients_shown:
                         screen.paint(buf)
                         present(fd, buf)
                     continue

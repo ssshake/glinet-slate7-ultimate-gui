@@ -3,19 +3,26 @@
 #   python3 /root/dagganet/lcd/demos/life.py
 
 import random
+import time
 
 import fbutil
 
-# Big cells, and only a patch of them, centered on the bar.
-PITCH = 8
-LIT = 7
-BW = 22
-BH = 6
+# Between the 4px full-screen grid and the 8px patch.
+PITCH = 6
+LIT = 5
+BW = fbutil.W // PITCH
+BH = fbutil.H // PITCH
 CELLS = BW * BH
 ORIGIN_X = (fbutil.W - BW * PITCH) // 2
 ORIGIN_Y = (fbutil.H - BH * PITCH) // 2
-# Same picture for this many frames, or an empty board, starts a new soup.
-STILL_LIMIT = 36
+# A repeated pattern is a still life or a short loop. Show it briefly, then reseed.
+HISTORY = []
+HISTORY_LIMIT = 32
+REPEAT_LIMIT = 10
+# Hold the fresh layout still so it can be read, then step.
+PAUSE = 1.5
+NEED_PAUSE = False
+RESUME_AT = 0.0
 
 BG = (4, 8, 18)
 # Young cells flash white-blue, then settle from bright blue to deep blue.
@@ -76,7 +83,6 @@ NEXT = [0] * CELLS
 AGE = [0] * CELLS
 FADE = [0] * CELLS
 STILL = 0
-LAST_SIG = -1
 
 
 def _stamp(cells):
@@ -98,27 +104,41 @@ def _pattern(origin_x, origin_y, rows):
 
 
 def reseed():
-    global STILL, LAST_SIG
+    global STILL, NEED_PAUSE
     for i in range(CELLS):
-        LIVE[i] = 1 if random.random() < 0.2 else 0
+        LIVE[i] = 1 if random.random() < 0.08 else 0
         AGE[i] = 1 if LIVE[i] else 0
         FADE[i] = 0
-    # Gliders fit the short grid. The old pulsar was taller than this field.
     _stamp(_pattern(random.randrange(0, BW - 3), random.randrange(0, BH - 2), ("010", "001", "111")))
     _stamp(_pattern(random.randrange(0, BW - 3), random.randrange(0, BH - 2), ("111", "100", "010")))
     STILL = 0
-    LAST_SIG = -1
+    del HISTORY[:]
+    NEED_PAUSE = True
+
+
+def _pattern_key():
+    parts = []
+    bits = 0
+    count = 0
+    for alive in LIVE:
+        bits = (bits << 1) | alive
+        count += 1
+        if count == 32:
+            parts.append(bits)
+            bits = 0
+            count = 0
+    parts.append(bits)
+    return tuple(parts)
 
 
 def step():
-    global STILL, LAST_SIG
+    global STILL
     live = LIVE
     nxt = NEXT
     age = AGE
     fade = FADE
     nei = NEI
     pop = 0
-    sig = 0
     for i in range(CELLS):
         n = 0
         for j in nei[i]:
@@ -129,7 +149,6 @@ def step():
                 age[i] = age[i] + 1 if age[i] < 40 else 40
                 fade[i] = 0
                 pop += 1
-                sig = (sig + (i + 1) * (age[i] + 3)) & 0xFFFFFFFF
             else:
                 nxt[i] = 0
                 age[i] = 0
@@ -139,18 +158,24 @@ def step():
             age[i] = 1
             fade[i] = 0
             pop += 1
-            sig = (sig + (i + 1) * 4) & 0xFFFFFFFF
         else:
             nxt[i] = 0
             if fade[i]:
                 fade[i] -= 1
     LIVE[:] = nxt
-    if pop == 0 or sig == LAST_SIG:
+    if pop == 0:
+        reseed()
+        return
+    # Age is not part of this. A still life or a blinker repeats the same cells.
+    key = _pattern_key()
+    if key in HISTORY:
         STILL += 1
     else:
         STILL = 0
-    LAST_SIG = sig
-    if pop == 0 or STILL >= STILL_LIMIT:
+        HISTORY.append(key)
+        if len(HISTORY) > HISTORY_LIMIT:
+            del HISTORY[0]
+    if STILL >= REPEAT_LIMIT:
         reseed()
 
 
@@ -185,6 +210,12 @@ def _paint_index(i):
 
 
 def advance():
+    global NEED_PAUSE, RESUME_AT
+    if NEED_PAUSE:
+        RESUME_AT = time.monotonic() + PAUSE
+        NEED_PAUSE = False
+    if time.monotonic() < RESUME_AT:
+        return
     step()
     for i in range(CELLS):
         _paint_index(i)
@@ -219,4 +250,5 @@ for _i in range(CELLS):
 
 if __name__ == "__main__":
     # Same path as starfield and comet: one full-buffer write, no mmap.
-    fbutil.play(draw, advance, step=1.0 / 14.0, fps=28)
+    # Generations are slow. The screen still refreshes between them.
+    fbutil.play(draw, advance, step=1.0 / 8.0, fps=28)

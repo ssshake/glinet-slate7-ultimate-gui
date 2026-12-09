@@ -322,9 +322,15 @@ return view.extend({
 		];
 
 		var buttonPack = parseButtonPack(res[4] && res[4].stdout);
-		var buttonRows = [];
-		for (var b = 0; b < 4; b++)
-			buttonRows.push(buttonFields(b, buttonPack.slots[b], buttonPack.scripts));
+		var savedButton = buttonPack.slots[0];
+		var b;
+		for (b = 0; b < 4; b++) {
+			if (buttonPack.slots[b] && buttonPack.slots[b].enabled === '1') {
+				savedButton = buttonPack.slots[b];
+				break;
+			}
+		}
+		var buttonRows = [ buttonFields(savedButton, buttonPack.scripts) ];
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', { 'style': 'margin:0 0 1.25em' }, _('DaGGaNet')),
@@ -400,7 +406,7 @@ return view.extend({
 			].concat(fanBody)),
 			E('div', { 'class': 'cbi-section', 'style': SECTION }, [
 				E('h3', {}, _('Screen buttons')),
-				E('p', {}, _('The top row of the screen has four optional buttons. Put a script in custom-scripts, then enable a button for it here. shutdown-pi.sh is the Pi shutdown.')),
+				E('p', {}, _('The top left button is the optional script. Put a script in custom-scripts, then enable it here. The other top buttons show throughput, CPU, temperature, memory, and connected clients. shutdown-pi.sh is the Pi shutdown.')),
 				E('p', {}, _('A one-shot runs the script with no arguments. A toggle runs it with on or off. Exit 0 keeps the label, with On or Off on a toggle, or shows OK. Exit 1 shows FAILED. Ask before running opens a yes or no prompt.')),
 				E('div', {}, buttonRows.map(function(row) { return row.box; })),
 				E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.55em;margin:.7em 0 0' }, [
@@ -408,7 +414,8 @@ return view.extend({
 						'class': 'btn cbi-button cbi-button-positive',
 						'type': 'button',
 						'click': ui.createHandlerFn(self, function() {
-							return this.saveButtons(buttonRows.map(function(row) { return row.read(); }));
+							var blank = { enabled: false, label: '', script: '', mode: 'oneshot', confirm: false };
+							return this.saveButtons(buttonRows.map(function(row) { return row.read(); }).concat([blank, blank, blank]));
 						})
 					}, _('Save buttons'))
 				])
@@ -882,7 +889,7 @@ function parseButtonPack(stdout) {
 	return { scripts: scripts, slots: slots };
 }
 
-function buttonFields(index, saved, scripts) {
+function buttonFields(saved, scripts) {
 	var enable = E('input', { 'type': 'checkbox', 'style': 'width:1.1em;height:1.1em' });
 	var label = E('input', { 'type': 'text', 'style': 'width:12em', 'maxlength': '16' });
 	var names = scripts.slice();
@@ -906,7 +913,7 @@ function buttonFields(index, saved, scripts) {
 	confirm.checked = saved.confirm === '1';
 	return {
 		box: E('div', { 'style': 'margin:.8em 0;padding:.6em 0;border-top:1px solid rgba(255,255,255,.12)' }, [
-			E('p', { 'style': 'margin:.2em 0 .4em' }, _('Button %s').format(index + 1)),
+			E('p', { 'style': 'margin:.2em 0 .4em' }, _('Custom button')),
 			field(_('Show'), E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:0' }, [
 				enable,
 				_('Show this button')
