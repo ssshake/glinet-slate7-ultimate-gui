@@ -975,11 +975,11 @@ class Screen(object):
             if pressed:
                 fill(buf, x, y, w, h, (8, 10, 16))
             if chosen:
-                ink = (40, 230, 60) if index < 3 else (255, 40, 180)
+                ink = (255, 255, 255)
             elif pressed:
                 ink = (255, 255, 255)
             else:
-                ink = (90, 52, 28) if index < 4 else (186, 206, 228)
+                ink = (90, 52, 28) if index < 4 else (0, 0, 0)
             center_text(buf, label, box, ink, SCALE)
         for name, label, color, box in others:
             x, y, w, h = box
@@ -1016,7 +1016,10 @@ class Screen(object):
             elif name == "idle":
                 fill_vgrad(buf, x, y, w, h, (240, 48, 56), (150, 16, 28), alpha)
                 ink = (255, 236, 232)
-            elif name in launchers or self.page == "home":
+            elif self.page == "home":
+                fill_vgrad(buf, x, y, w, h, (86, 86, 88), (38, 38, 40), alpha)
+                ink = (232, 232, 234)
+            elif name in launchers:
                 fill_vgrad(buf, x, y, w, h, (78, 138, 150), (32, 72, 86), alpha)
                 ink = (236, 238, 242)
             else:

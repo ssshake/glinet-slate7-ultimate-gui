@@ -105,9 +105,12 @@ return view.extend({
 		var segments = parseSegments(res[2] && res[2].stdout);
 		var idle = parseIdle(res[3] && res[3].stdout);
 		var list = E('div', {});
-		var preview = E('div', {
-			'style': 'background:#111;color:#eee;padding:.9em 1em;min-height:7em;border-radius:6px;white-space:pre-wrap;line-height:1.45;display:flex;align-items:center;flex-wrap:wrap;margin:0 0 1em'
+		var previewTrack = E('div', {
+			'style': 'overflow-x:auto;overflow-y:hidden;white-space:nowrap;flex:1 1 auto;min-width:0;line-height:1.45'
 		});
+		var preview = E('div', {
+			'style': 'background:#111;color:#eee;padding:.9em 1em;min-height:7em;border-radius:6px;margin:0 0 1em;display:flex;align-items:center;overflow:hidden;min-width:0'
+		}, [ previewTrack ]);
 
 		self.segments = segments;
 
@@ -126,8 +129,8 @@ return view.extend({
 
 		function paintPreview() {
 			var i, seg, text, color, blinkOn, style, any;
-			while (preview.firstChild)
-				preview.removeChild(preview.firstChild);
+			while (previewTrack.firstChild)
+				previewTrack.removeChild(previewTrack.firstChild);
 			any = false;
 			for (i = 0; i < segments.length; i++) {
 				seg = segments[i];
@@ -137,16 +140,17 @@ return view.extend({
 				if (!text)
 					continue;
 				any = true;
-				style = 'color:' + cssFor(color) + ';font-family:monospace;font-size:1.8em;font-weight:700;white-space:pre-wrap';
+				style = 'color:' + cssFor(color) + ';font-family:monospace;font-size:1.8em;font-weight:700;white-space:nowrap';
 				if (blinkOn)
 					style += ';animation:dagganet-blink .84s linear infinite';
-				preview.appendChild(E('span', { 'style': style }, text.toUpperCase()));
+				previewTrack.appendChild(E('span', { 'style': style }, text.toUpperCase()));
 			}
 			if (!any)
-				preview.appendChild(E('span', { 'style': 'opacity:.55' }, _('Nothing to show yet.')));
+				previewTrack.appendChild(E('span', { 'style': 'opacity:.55' }, _('Nothing to show yet.')));
 		}
 
 		function drawRows() {
+			var dragFrom = -1;
 			while (list.firstChild)
 				list.removeChild(list.firstChild);
 			if (!segments.length)
@@ -155,35 +159,78 @@ return view.extend({
 				var input = E('input', {
 					'type': 'text',
 					'autocomplete': 'off',
-					'style': 'width:16em;max-width:100%',
+					'style': 'flex:1 1 16em;min-width:5em;max-width:20em;width:auto',
 					'value': seg.text || '',
 					'input': function() { paintPreview(); }
 				});
 				var select = E('select', {
+					'style': 'width:auto;min-width:0;flex:0 0 auto',
 					'change': function() { paintPreview(); }
 				}, colorOptions(seg.color));
 				select.value = seg.color || 'aqua';
 				var blinkBox = E('input', {
 					'type': 'checkbox',
-					'style': 'width:1.1em;height:1.1em',
+					'style': 'width:1.1em;height:1.1em;margin:0;flex:0 0 auto',
 					'change': function() { paintPreview(); }
 				});
 				blinkBox.checked = !!seg.blink;
 				seg.input = input;
 				seg.select = select;
 				seg.blinkBox = blinkBox;
-				list.appendChild(E('div', {
-					'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.4em;margin:.35em 0'
+				var row = E('div', {
+					'style': 'display:flex;flex-wrap:nowrap;align-items:center;gap:.4em;margin:.35em 0',
+					'dragover': function(ev) {
+						if (ev.preventDefault)
+							ev.preventDefault();
+						if (ev.dataTransfer)
+							ev.dataTransfer.dropEffect = 'move';
+					},
+					'drop': function(ev) {
+						var from, to, moved, raw;
+						if (ev.preventDefault)
+							ev.preventDefault();
+						from = dragFrom;
+						if (from < 0 && ev.dataTransfer) {
+							raw = ev.dataTransfer.getData('text/plain');
+							if (raw !== '')
+								from = Number(raw);
+						}
+						to = segments.indexOf(seg);
+						if (from < 0 || to < 0 || from === to || isNaN(from))
+							return;
+						syncSegments();
+						moved = segments.splice(from, 1)[0];
+						segments.splice(to, 0, moved);
+						drawRows();
+					}
 				}, [
+					E('span', {
+						'draggable': 'true',
+						'title': _('Drag to reorder'),
+						'style': 'cursor:grab;user-select:none;padding:.15em .3em;opacity:.7;font-size:1.15em;line-height:1;flex:0 0 auto',
+						'dragstart': function(ev) {
+							dragFrom = segments.indexOf(seg);
+							if (ev.dataTransfer) {
+								ev.dataTransfer.effectAllowed = 'move';
+								try { ev.dataTransfer.setData('text/plain', String(dragFrom)); } catch (e) {}
+							}
+							row.style.opacity = '.45';
+						},
+						'dragend': function() {
+							row.style.opacity = '';
+							dragFrom = -1;
+						}
+					}, '\u2630'),
 					input,
 					select,
-					E('label', { 'style': 'display:inline-flex;align-items:center;gap:.3em;margin:0' }, [
+					E('label', { 'style': 'display:inline-flex;align-items:center;gap:.3em;margin:0;width:auto;white-space:nowrap;flex:0 0 auto' }, [
 						blinkBox,
 						_('Blink')
 					]),
 					E('button', {
 						'class': 'btn cbi-button',
 						'type': 'button',
+						'style': 'flex:0 0 auto;white-space:nowrap',
 						'click': function(ev) {
 							if (ev && ev.preventDefault)
 								ev.preventDefault();
@@ -194,7 +241,8 @@ return view.extend({
 							drawRows();
 						}
 					}, _('Remove'))
-				]));
+				]);
+				list.appendChild(row);
 			});
 			paintPreview();
 		}
@@ -256,15 +304,16 @@ return view.extend({
 		});
 		idleEnable.checked = idle.conf.enabled === '1';
 		var idleMinutes = fanInput(idle.conf.minutes || '1');
-		var showValue = idle.conf.mode === 'cycle' ? 'cycle' : (idle.conf.show || 'text');
-		var showSelect = E('select', {
-			'change': function() { syncIdleMode(); }
-		}, showChoices(showValue));
-		showSelect.value = showValue;
+		var cycleMode = idle.conf.mode === 'cycle';
+		var singleShow = idle.conf.show || 'text';
 		var picked = {};
-		String(idle.conf.cycle || 'text,starfield,matrix,plasma,life,fish,mystify,party,comet').split(',').forEach(function(id) {
-			picked[id] = true;
-		});
+		if (cycleMode) {
+			String(idle.conf.cycle || 'text,starfield,matrix,plasma,life,fish,mystify,party,comet').split(',').forEach(function(id) {
+				picked[id] = true;
+			});
+		} else {
+			picked[singleShow] = true;
+		}
 		var cycleBoxes = SHOWS.map(function(item) {
 			var box = E('input', {
 				'type': 'checkbox',
@@ -273,7 +322,9 @@ return view.extend({
 			box.checked = !!picked[item.id];
 			return { id: item.id, box: box };
 		});
-		var cycleRow = E('div', {}, cycleBoxes.map(function(item) {
+		var cycleRow = E('div', {
+			'style': 'display:flex;flex-wrap:wrap;margin:.55em 0 .2em'
+		}, cycleBoxes.map(function(item) {
 			var label = '';
 			var i;
 			for (i = 0; i < SHOWS.length; i++) {
@@ -281,22 +332,12 @@ return view.extend({
 					label = SHOWS[i].label;
 			}
 			return E('label', {
-				'style': 'display:inline-flex;align-items:center;gap:.3em;margin:.25em .8em .25em 0'
+				'style': 'display:inline-flex;align-items:center;gap:.3em;margin:.25em 1.1em .25em 0'
 			}, [
 				item.box,
 				_(label)
 			]);
 		}));
-
-		var cycleField = E('div', { 'class': 'cbi-value' }, [
-			E('label', { 'class': 'cbi-value-title' }, _('Cycle list')),
-			E('div', { 'class': 'cbi-value-field' }, [ cycleRow ])
-		]);
-
-		function syncIdleMode() {
-			cycleField.style.display = showSelect.value === 'cycle' ? '' : 'none';
-		}
-		syncIdleMode();
 
 		var fanBody = [
 			E('p', {}, override
@@ -342,7 +383,7 @@ return view.extend({
 				E('div', {
 					'style': 'display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.25em'
 				}, [
-					E('div', { 'style': 'flex:1 1 22em;min-width:16em' }, [
+					E('div', { 'style': 'flex:1 1 28em;min-width:0' }, [
 						list,
 						E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.55em;margin:.7em 0 0' }, [
 							E('button', {
@@ -352,8 +393,7 @@ return view.extend({
 							}, _('Add segment'))
 						])
 					]),
-					E('div', {}, [
-						E('p', {}, _('Click a symbol to copy it, then paste it into a segment.')),
+					E('div', { 'style': 'flex:0 0 auto;width:min-content' }, [
 						symbolBar()
 					])
 				]),
@@ -371,19 +411,23 @@ return view.extend({
 				E('p', {}, idle.demo === 'none'
 					? _('No screensaver is on the screen.')
 					: _('%s is on the screen.').format(demoLabel(idle.demo))),
-				E('div', {}, demoRows),
+				E('div', {
+					'style': 'display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:.15em 1.5em'
+				}, demoRows),
 				E('div', { 'style': 'border-top:1px solid rgba(128,128,128,.45);margin:1.15em 0 .2em;padding-top:.9em' }, [
 					E('h3', {}, _('Idle screensaver')),
 					E('p', {}, idle.running
 						? _('The idle screensaver is enabled.')
 						: _('The idle screensaver is off.')),
-					field(_('Enable'), E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:0' }, [
+					E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:.35em 0' }, [
 						idleEnable,
 						_('Run while the screen is idle')
-					])),
-					field(_('Timeout (minutes)'), idleMinutes),
-					field(_('Show'), showSelect),
-					cycleField,
+					]),
+					E('div', { 'style': 'display:flex;align-items:center;gap:.55em;margin:.45em 0' }, [
+						idleMinutes,
+						E('span', {}, _('Timeout (minutes)'))
+					]),
+					cycleRow,
 					E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:.55em;margin:.7em 0 0' }, [
 						E('button', {
 							'class': 'btn cbi-button cbi-button-positive',
@@ -395,7 +439,11 @@ return view.extend({
 									if (cycleBoxes[i].box.checked)
 										chosen.push(cycleBoxes[i].id);
 								}
-								return this.saveIdle(idleEnable.checked, idleMinutes.value, showSelect.value, chosen);
+								if (!chosen.length) {
+									ui.addNotification(null, E('p', {}, _('Pick at least one screensaver.')), 'error');
+									return;
+								}
+								return this.saveIdle(idleEnable.checked, idleMinutes.value, chosen.length > 1 ? 'cycle' : chosen[0], chosen);
 							})
 						}, _('Save'))
 					])
@@ -641,17 +689,6 @@ function parseIdle(stdout) {
 	};
 }
 
-function showChoices(selected) {
-	var options = SHOWS.map(function(item) {
-		var attrs = { 'value': item.id };
-		if (item.id === selected)
-			attrs.selected = 'selected';
-		return E('option', attrs, _(item.label));
-	});
-	options.push(E('option', selected === 'cycle' ? { 'value': 'cycle', 'selected': 'selected' } : { 'value': 'cycle' }, _('Cycle through a list')));
-	return options;
-}
-
 function demoKnown(id) {
 	var i;
 	for (i = 0; i < DEMOS.length; i++) {
@@ -781,7 +818,7 @@ function symbolBar() {
 	symbolNote = E('p', { 'style': 'min-height:1.4em;margin:.45em 0 0' }, '');
 	return E('div', {}, [
 		E('div', {
-			'style': 'display:grid;grid-template-columns:repeat(4, 2.4em);gap:.35em'
+			'style': 'display:grid;grid-template-columns:repeat(4, 2.5em);gap:.35em'
 		}, buttons),
 		symbolNote
 	]);
@@ -791,7 +828,7 @@ function symbolButton(sym) {
 	return E('button', {
 		'class': 'btn cbi-button',
 		'type': 'button',
-		'style': 'width:2.4em;height:2.2em;padding:0;font-size:1.15em',
+		'style': 'width:100%;min-width:0;height:2.2em;padding:0;font-size:1.15em',
 		'click': function(ev) {
 			if (ev && ev.preventDefault)
 				ev.preventDefault();
