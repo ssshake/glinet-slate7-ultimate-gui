@@ -133,6 +133,24 @@ The pieces can also be installed on their own:
 | `lcd/setup-ui.sh` | The side switch hook and both services |
 | `install-services.sh` | Only the screen saver and fan boot services |
 
+## Uninstall
+
+Changed your mind? One command puts the router back the way GL.iNet ships it:
+
+```sh
+ssh -t root@192.168.8.1 sh /root/dagganet/uninstall.sh
+```
+
+The script lists what it is about to remove, asks you to type `yes`, then explains each step as it goes. It:
+
+- Stops the custom screen, screen savers and marquee.
+- Removes the screen saver and fan boot services, and hands the fan back to the stock fan control.
+- Unhooks the side switch and turns the stock GL.iNet screen back on, including at boot.
+- Removes the DaGGaNet page from LuCI.
+- Deletes all DaGGaNet settings.
+
+The program files stay in `/root/dagganet` so you can reinstall later. Delete them with `rm -rf /root/dagganet` once you're sure. Afterwards the side switch has no job, so pick a new one under **System → Toggle Button Settings** if you like.
+
 ## Script buttons
 
 Put a shell script in `custom-scripts/` and pick it for the button on the LuCI page. The screen runs it with `/bin/sh`, so it does not need to be executable.
