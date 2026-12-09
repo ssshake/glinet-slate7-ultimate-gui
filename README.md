@@ -1,0 +1,189 @@
+# DaGGaNet LCD
+
+A custom touch screen for the 76x284 LCD bar on the GL.iNet Slate 7 travel router. It replaces the stock `gl_screen` with live router stats, a fan control, a connected clients list, a ping test, a scriptable button and a set of screen savers. A LuCI page in the router's web admin configures all of it.
+
+![Home screen](docs/screenshots/home.png)
+
+The router's side switch picks the screen. Left shows this UI, right shows the stock GL.iNet screen.
+
+## Screens
+
+Every screenshot is rendered from the real drawing code. See [Screenshots](#screenshots) to regenerate them.
+
+### Home
+
+The top row shows WAN throughput, CPU load, memory, CPU temperature and the number of connected clients. The clock sits in the middle. The backdrop is the wallpaper you set for the stock screen in the GL.iNet admin panel.
+
+The top-left button runs a script of your choice, under a label you pick. Tapping the UP/DN rates opens the network check.
+
+### Fan
+
+![Fan control](docs/screenshots/fan.png)
+
+Pick a fixed fan speed from 0% to 100%, or hand control back to the stock `gl_fan` with STOCK. The title shows the CPU temperature and fan RPM. An override survives a reboot.
+
+### Connected clients
+
+![Connected clients](docs/screenshots/clients.png)
+
+Online devices with their hostname and IP, four to a page. The list comes from GL.iNet's own client tracking, with ARP and the DHCP leases as a fallback.
+
+### Network check
+
+![Ping test](docs/screenshots/debug.png)
+
+Pings 8.8.8.8 four times and shows replies, loss, min/avg/max round trip and the last reply. PING AGAIN reruns it.
+
+### Script button confirmation
+
+![Confirm prompt](docs/screenshots/confirm.png)
+
+A script button can ask before it runs. On a toggle, the question names the state it is about to switch to.
+
+### Screen saver menu
+
+![Screen savers, page 1](docs/screenshots/savers.png)
+![Screen savers, page 2](docs/screenshots/savers2.png)
+
+Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or off. A touch ends any screen saver.
+
+## Screen savers
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/saver-marquee.gif" alt="Marquee"><br><b>Marquee</b>: scrolling text in colored, optionally blinking segments, written on the LuCI page.</td>
+    <td><img src="docs/screenshots/saver-matrix.png" alt="Matrix"><br><b>Matrix</b>: falling green code.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/saver-starfield.png" alt="Starfield"><br><b>Starfield</b>: the Windows 95 classic.</td>
+    <td><img src="docs/screenshots/saver-plasma.png" alt="Plasma"><br><b>Plasma</b>: shifting color waves.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/saver-mystify.png" alt="Mystify"><br><b>Mystify</b>: bouncing polygons with trails.</td>
+    <td><img src="docs/screenshots/saver-party.png" alt="Party"><br><b>Party</b>: a rainbow light bar.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/saver-comet.png" alt="Comet"><br><b>Comet</b>: an LED strip with a running head and a cyan tail.</td>
+    <td><img src="docs/screenshots/saver-life.png" alt="Life"><br><b>Life</b>: Conway's Game of Life, with cells that cool as they age.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/saver-fish.png" alt="Fish"><br><b>Fish</b>: an aquarium with roaming fish, swaying weed, bubbles and clams.</td>
+    <td></td>
+  </tr>
+</table>
+
+The idle screen saver starts after a set number of quiet minutes. It can show one screen saver or rotate through a list.
+
+## Web UI
+
+Installing adds **Services → DaGGaNet** to LuCI. From there you can:
+
+- Write the marquee text as segments, each with its own color and blink. A row of symbols (♫ ☺ ▲ and more) can be copied into the text.
+- Play or stop any screen saver on the LCD.
+- Turn on the idle screen saver, set its timeout and choose what it shows.
+- Set or release the fan override.
+- Set up the script button: label, script, one-shot or toggle, and whether to ask first.
+
+## Requirements
+
+- A GL.iNet Slate 7 on GL.iNet firmware 4.x. The installer checks for `/etc/gl-switch.d` and `/etc/init.d/gl_screen`.
+- `python3` on the router: `opkg update && opkg install python3`.
+
+## Install
+
+Copy this repo to `/root/dagganet` on the router and run the setup script:
+
+```sh
+scp -O -r glinet-lcd root@192.168.8.1:/root/dagganet
+ssh root@192.168.8.1 sh /root/dagganet/setup.sh
+```
+
+The setup script:
+
+- Installs the LuCI page.
+- Binds the side switch to this UI.
+- Stops `gl_screen` from starting at boot.
+- Installs the `dagganet-idle` and `dagganet-fan` boot services.
+
+Afterwards, log out of LuCI and back in, and flip the side switch once so the screen matches it.
+
+The pieces can also be installed on their own:
+
+| Script | Installs |
+| --- | --- |
+| `luci/install.sh` | The LuCI page and both services |
+| `lcd/setup-ui.sh` | The side switch hook and both services |
+| `install-services.sh` | Only the screen saver and fan boot services |
+
+## Script buttons
+
+Put a shell script in `custom-scripts/` and pick it for the button on the LuCI page. The screen runs it with `/bin/sh`, so it does not need to be executable.
+
+- A **one-shot** runs with no arguments. Exit 0 shows OK, and exit 1 shows FAILED.
+- A **toggle** runs with `on` or `off`. Exit 0 flips the label between On and Off.
+- **Ask before running** shows the YES/NO prompt first.
+
+`custom-scripts/example.sh` is a template. `custom-scripts/shutdown.sh` powers off the router.
+
+`custom-scripts/shutdown-pi.sh` shuts down a Raspberry Pi over SSH, using `pi/shutdown.sh`. It expects the Pi at `10.0.4.2` with user `pi`; change both in `pi/shutdown.sh`. The Pi must accept the router's SSH key and allow `sudo` without a password.
+
+## Files on the router
+
+| Path | Holds |
+| --- | --- |
+| `/etc/dagganet-buttons.conf` | Script button settings |
+| `/etc/dagganet-button-state` | Last on/off state of each toggle |
+| `/etc/dagganet-marquee.txt` | Marquee text |
+| `/etc/dagganet-idle.conf` | Idle screen saver settings |
+| `/etc/dagganet-fan-pwm` | Fan override duty, 0 to 255 |
+| `/etc/dagganet-fan.mode` | `override` or `stock` |
+
+## Developing on a desktop
+
+The UI and the screen savers run on Windows, macOS or Linux with Python 3 and tkinter. Router-only commands are logged instead of run, and stats and clients are faked.
+
+```sh
+python tools/preview.py
+python tools/preview.py --page debug --scale 4
+python tools/preview.py --wallpaper tools/wallpaper.jpg --buttons my-buttons.conf
+python tools/preview.py --saver fish
+python tools/preview.py --saver marquee --marquee my-text.txt
+```
+
+Click to touch. Press S to save a screenshot to `tools/screenshots/`, H to go home, and Esc to quit.
+
+The preview reads JPEG wallpapers with `djpeg` or `ffmpeg` when one is on the PATH, the same way the router does. PNG wallpapers need neither.
+
+### Screenshots
+
+The screenshots in this README come from `tools/readme_shots.py`, which needs [Pillow](https://pypi.org/project/pillow/):
+
+```sh
+python tools/readme_shots.py
+python tools/readme_shots.py --wallpaper some-other.jpg --zoom 4
+```
+
+The script:
+
+- Crops the wallpaper to the screen's shape.
+- Adds a fake "Custom Action" script button.
+- Records the marquee as an animated GIF of one full scroll.
+- Pins the clock, stats, clients, fan and ping result, so reruns give the same images.
+- Writes every page and screen saver to `docs/screenshots/`.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `lcd/ui.py` | The touch UI |
+| `lcd/demos/` | Screen savers, plus `fbutil.py` for framebuffer drawing |
+| `lcd/text_marquee.py`, `lcd/text_marquee.sh` | Marquee renderer and player |
+| `lcd/idle_daemon.sh` | Idle screen saver |
+| `lcd/screen_hold.sh` | Hands the panel between the UI and screen savers |
+| `lcd/handoff.py` | Please-wait screen while the stock screen shuts down |
+| `lcd/gl-switch.d/` | Side switch hook |
+| `fan/` | Fan override and its boot service |
+| `luci/` | The LuCI page |
+| `custom-scripts/` | Scripts for the script button |
+| `pi/` | Raspberry Pi shutdown over SSH |
+| `tools/` | Desktop preview and screenshot tools |
