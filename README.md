@@ -25,6 +25,8 @@ The top-left button runs a script of your choice, under a label you pick. Tappin
 
 Pick a fixed fan speed from 0% to 100%, or hand control back to the stock `gl_fan` with STOCK. The title shows the CPU temperature and fan RPM. An override survives a reboot.
 
+The issue with the stock firmware's fan control is it only kicks the fan in at 70C which means the fan usually never runs and the device runs hotter than it needs to. I found that running the fan at 20% is basically silent and reduced the temperature of the CPU by up to 20C! Switching between manual and default control is dead simple. I prefer to leave mine at 20% all of the time. Even 40% is not that fast and cools it even further. 
+
 ### Connected clients
 
 ![Connected clients](docs/screenshots/clients.png)
