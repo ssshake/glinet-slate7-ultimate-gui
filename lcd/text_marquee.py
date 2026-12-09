@@ -177,7 +177,10 @@ def column_slice(bits, ink):
 def pattern_for(ch):
     if ch in SYMBOLS:
         return SYMBOLS[ch]
-    return GLYPHS.get(ch)
+    glyph = GLYPHS.get(ch)
+    if glyph is None and ch.isalpha():
+        glyph = GLYPHS.get(ch.upper())
+    return glyph
 
 
 class Builder(object):

@@ -86,7 +86,11 @@ return view.extend({
 				'for id in starfield matrix plasma fire tunnel mystify party comet; do ' +
 				'if pgrep -f "/root/dagganet/lcd/demos/${id}[.]py" >/dev/null; then found=$id; break; fi; ' +
 				'done; echo "$found"'
-			]).catch(function() { return { stdout: '0\n__DEMO__\nnone' }; })
+			]).catch(function() { return { stdout: '0\n__DEMO__\nnone' }; }),
+			fs.exec('/bin/sh', [ '-c',
+				'ls -1 /root/dagganet/custom-scripts 2>/dev/null || true; echo __BUTTONS__; ' +
+				'cat /etc/dagganet-buttons.conf 2>/dev/null || true'
+			]).catch(function() { return { stdout: '__BUTTONS__' }; })
 		]);
 	},
 
@@ -317,6 +321,11 @@ return view.extend({
 			])
 		];
 
+		var buttonPack = parseButtonPack(res[4] && res[4].stdout);
+		var buttonRows = [];
+		for (var b = 0; b < 4; b++)
+			buttonRows.push(buttonFields(b, buttonPack.slots[b], buttonPack.scripts));
+
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('Dagganet')),
 			E('div', { 'class': 'cbi-section' }, [
@@ -402,6 +411,21 @@ return view.extend({
 					}, _('Shut down Pi'))
 				]),
 				piNote = E('p', { 'style': 'min-height:1.4em;margin:.4em 0 0' }, '')
+			]),
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('Screen buttons')),
+				E('p', {}, _('The top row of the screen has four optional buttons. Put a script in custom-scripts, then enable a button for it here. shutdown-pi.sh is the Pi shutdown.')),
+				E('p', {}, _('A one-shot runs the script with no arguments. A toggle runs it with on or off. Exit 0 keeps the label, with On or Off on a toggle, or shows OK. Exit 1 shows FAILED. Ask before running opens a yes or no prompt.')),
+				E('div', {}, buttonRows.map(function(row) { return row.box; })),
+				E('div', { 'class': 'cbi-page-actions' }, [
+					E('button', {
+						'class': 'btn cbi-button cbi-button-positive',
+						'type': 'button',
+						'click': ui.createHandlerFn(self, function() {
+							return this.saveButtons(buttonRows.map(function(row) { return row.read(); }));
+						})
+					}, _('Save buttons'))
+				])
 			])
 		]);
 	},
@@ -534,6 +558,49 @@ return view.extend({
 
 	stockFan: function() {
 		return fs.exec('/bin/sh', [ '/root/dagganet/fan/fan_override.sh', 'stock' ]).then(done);
+	},
+
+	saveButtons: function(rows) {
+		var args = [ 'dagganet' ];
+		var i, row, label, script;
+		for (i = 0; i < rows.length; i++) {
+			row = rows[i];
+			label = String(row.label || '').replace(/^\s+|\s+$/g, '');
+			script = String(row.script || '').replace(/^\s+|\s+$/g, '');
+			if (row.enabled) {
+				if (!/^[A-Za-z0-9 ]{1,16}$/.test(label)) {
+					ui.addNotification(null, E('p', {}, _('Button %s needs a label of up to 16 letters, numbers, or spaces.').format(i + 1)), 'error');
+					return;
+				}
+				if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(script)) {
+					ui.addNotification(null, E('p', {}, _('Button %s needs a script from custom-scripts.').format(i + 1)), 'error');
+					return;
+				}
+			}
+			args.push(row.enabled ? '1' : '0', label, script, row.mode === 'toggle' ? 'toggle' : 'oneshot', row.confirm ? '1' : '0');
+		}
+		return fs.exec('/bin/sh', [ '-c',
+			'set -f; umask 022; tmp=/tmp/dagganet-buttons.$$; : > "$tmp" || exit 1; ' +
+			'write_one() { ' +
+			'n=$1; en=$2; label=$3; script=$4; mode=$5; confirm=$6; ' +
+			'case "$en" in 0|1) ;; *) echo "bad enable"; exit 1 ;; esac; ' +
+			'case "$mode" in oneshot|toggle) ;; *) echo "bad mode"; exit 1 ;; esac; ' +
+			'case "$confirm" in 0|1) ;; *) echo "bad confirm"; exit 1 ;; esac; ' +
+			'if [ "$en" = 1 ]; then ' +
+			'[ -n "$label" ] || { echo "Button $n needs a label"; exit 1; }; ' +
+			'[ -n "$script" ] || { echo "Button $n needs a script"; exit 1; }; ' +
+			'case "$script" in *[!A-Za-z0-9._-]*) echo "bad script"; exit 1 ;; esac; ' +
+			'[ -f "/root/dagganet/custom-scripts/$script" ] || { echo "No script named $script"; exit 1; }; ' +
+			'fi; ' +
+			'printf "%s\\n" "slot=$n" "enabled=$en" "label=$label" "script=$script" "mode=$mode" "confirm=$confirm" ""; ' +
+			'}; ' +
+			'{ ' +
+			'write_one 1 "$1" "$2" "$3" "$4" "$5"; ' +
+			'write_one 2 "$6" "$7" "$8" "$9" "${10}"; ' +
+			'write_one 3 "${11}" "${12}" "${13}" "${14}" "${15}"; ' +
+			'write_one 4 "${16}" "${17}" "${18}" "${19}" "${20}"; ' +
+			'} > "$tmp" && mv "$tmp" /etc/dagganet-buttons.conf'
+		].concat(args)).then(done);
 	},
 
 	poweroffPi: function() {
@@ -801,6 +868,88 @@ function fanInput(value) {
 		'style': 'width:6em',
 		'value': value
 	});
+}
+
+function parseButtonPack(stdout) {
+	var text = String(stdout || '');
+	var parts = text.split('__BUTTONS__');
+	var scripts = [];
+	var slots = [ {}, {}, {}, {} ];
+	var seen = {};
+	var cur = null;
+	String(parts[0] || '').split('\n').forEach(function(name) {
+		name = name.replace(/\r/g, '').trim();
+		if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) && !seen[name]) {
+			seen[name] = true;
+			scripts.push(name);
+		}
+	});
+	String(parts[1] || '').split('\n').forEach(function(line) {
+		var eq = line.indexOf('=');
+		var key, value, n;
+		line = line.replace(/\r/g, '');
+		if (eq < 1)
+			return;
+		key = line.slice(0, eq);
+		value = line.slice(eq + 1).trim();
+		if (key === 'slot') {
+			n = Number(value) - 1;
+			cur = (n >= 0 && n < 4) ? slots[n] : null;
+			return;
+		}
+		if (cur)
+			cur[key] = value;
+	});
+	return { scripts: scripts, slots: slots };
+}
+
+function buttonFields(index, saved, scripts) {
+	var enable = E('input', { 'type': 'checkbox', 'style': 'width:1.1em;height:1.1em' });
+	var label = E('input', { 'type': 'text', 'style': 'width:12em', 'maxlength': '16' });
+	var names = scripts.slice();
+	var mode = E('select', {}, [
+		E('option', { 'value': 'oneshot' }, _('One-shot')),
+		E('option', { 'value': 'toggle' }, _('Toggle'))
+	]);
+	var confirm = E('input', { 'type': 'checkbox', 'style': 'width:1.1em;height:1.1em' });
+	var options;
+	saved = saved || {};
+	enable.checked = saved.enabled === '1';
+	label.value = saved.label || '';
+	if (saved.script && names.indexOf(saved.script) < 0)
+		names.push(saved.script);
+	options = [ E('option', { 'value': '' }, _('Choose a script')) ].concat(names.map(function(name) {
+		return E('option', { 'value': name }, name);
+	}));
+	var select = E('select', {}, options);
+	select.value = saved.script || '';
+	mode.value = saved.mode === 'toggle' ? 'toggle' : 'oneshot';
+	confirm.checked = saved.confirm === '1';
+	return {
+		box: E('div', { 'style': 'margin:.8em 0;padding:.6em 0;border-top:1px solid rgba(255,255,255,.12)' }, [
+			E('p', { 'style': 'margin:.2em 0 .4em' }, _('Button %s').format(index + 1)),
+			field(_('Show'), E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:0' }, [
+				enable,
+				_('Show this button')
+			])),
+			field(_('Label'), label),
+			field(_('Script'), select),
+			field(_('Kind'), mode),
+			field(_('Confirm'), E('label', { 'style': 'display:inline-flex;align-items:center;gap:.35em;margin:0' }, [
+				confirm,
+				_('Ask before running')
+			]))
+		]),
+		read: function() {
+			return {
+				enabled: !!enable.checked,
+				label: label.value,
+				script: select.value,
+				mode: mode.value,
+				confirm: !!confirm.checked
+			};
+		}
+	};
 }
 
 function field(label, input) {

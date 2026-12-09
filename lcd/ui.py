@@ -39,8 +39,6 @@ ABSINFO = struct.Struct("iiiiii")
 SWITCH = "--switch" in sys.argv
 DEBUG = "--debug" in sys.argv
 MIRROR_X = "--flip-x" in sys.argv
-SHUTDOWN = "/root/dagganet/pi/shutdown.sh"
-
 INK = (10, 0, 20)
 TITLE = (255, 245, 60)
 BG = (80, 0, 120)
@@ -267,21 +265,21 @@ def _write_all(path, data):
         os.close(fd)
 
 
-def _save_home_snapshot(buf, idle_on, status):
+def _save_home_snapshot(buf, idle_on, status, tag):
     if status:
         return
     try:
         _write_all(_HOME_RAW, buf)
         handle = open(_HOME_META, "w")
         try:
-            handle.write(("1\n" if idle_on else "0\n") + "v3\n")
+            handle.write(("1\n" if idle_on else "0\n") + "v4\n" + tag + "\n")
         finally:
             handle.close()
     except OSError:
         pass
 
 
-def load_home_snapshot(idle_on):
+def load_home_snapshot(idle_on, tag):
     # The last real home screen. Showing it is a file read and one write,
     # so the panel can look ready while the buttons are built again.
     try:
@@ -292,7 +290,8 @@ def load_home_snapshot(idle_on):
             handle.close()
         idle = lines[0].strip() if lines else ""
         layout = lines[1].strip() if len(lines) > 1 else ""
-        if layout != "v3" or idle != ("1" if idle_on else "0"):
+        saved_tag = lines[2].strip() if len(lines) > 2 else ""
+        if layout != "v4" or idle != ("1" if idle_on else "0") or saved_tag != tag:
             return None
         if os.path.getsize(_HOME_RAW) != fbutil.FB_BYTES:
             return None
@@ -745,6 +744,14 @@ class Screen(object):
         self.fan_duty = 0
         self.cpu_c = None
         self.rpm = None
+        self.confirm_title = ""
+        self.confirm_action = ""
+        self.custom = {}
+        self.custom_note = {}
+        self.toggle_on = {}
+        self._btn_tag = "unset"
+        self.clock_shown = ""
+        self.refresh_buttons()
 
     def buttons(self):
         if self.page == "confirm":
@@ -764,12 +771,41 @@ class Screen(object):
             return self.show_buttons()
         if self.page == "savers2":
             return self.show_buttons_2()
-        label = self.status if self.status else "SHUTDOWN PI"
-        return (
-            ("down", label, PINK, self._cell(0, 0)),
-            ("fan", "FAN", (70, 74, 84), self._cell(0, 1)),
-            ("savers", "SCREEN SAVERS", (70, 74, 84), self._cell(3, 1)),
-        )
+        self.refresh_buttons()
+        buttons = []
+        for slot in range(4):
+            spec = self.custom.get(slot)
+            if not spec:
+                continue
+            buttons.append(("c%d" % slot, self.custom_label(slot, spec), (70, 74, 84), self._cell(slot, 0)))
+        buttons.append(("fan", "FAN", (70, 74, 84), self._cell(0, 1)))
+        buttons.append(("savers", "SCREEN SAVERS", (70, 74, 84), self._cell(3, 1)))
+        return tuple(buttons)
+
+    def clock_box(self):
+        fan = self._cell(0, 1)
+        savers = self._cell(3, 1)
+        x = fan[0] + fan[2]
+        return (x, fan[1], savers[0] - x, fan[3])
+
+    def custom_label(self, slot, spec):
+        note = self.custom_note.get(slot, "")
+        if note == "FAILED":
+            return "FAILED"
+        if note == "OK":
+            return "OK"
+        if spec["mode"] == "toggle":
+            state = "On" if self.toggle_on.get(spec["script"]) else "Off"
+            return spec["label"] + " " + state
+        return spec["label"]
+
+    def refresh_buttons(self):
+        tag = button_tag()
+        if tag == self._btn_tag and self._btn_tag != "unset":
+            return
+        self._btn_tag = tag
+        self.custom = load_custom_buttons()
+        self.toggle_on = load_toggle_state()
 
     def _cell(self, col, row):
         margin = 0
@@ -905,9 +941,15 @@ class Screen(object):
             if pressed:
                 fill_alpha(buf, x, y, w, h, (8, 10, 16), 190)
                 ink = (255, 255, 255)
-            elif name == "down":
+            elif self._custom_slot(name) is not None and self.custom_note.get(self._custom_slot(name), "") == "FAILED":
                 fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26), alpha)
                 ink = (255, 236, 232)
+            elif self._custom_slot(name) is not None and self._custom_lit(name):
+                fill_vgrad(buf, x, y, w, h, (72, 196, 64), (28, 110, 40), alpha)
+                ink = (236, 255, 232)
+            elif self._custom_slot(name) is not None and self._custom_toggle(name):
+                fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22), alpha)
+                ink = (255, 236, 214)
             elif name == "idle" and self.idle_on:
                 fill_vgrad(buf, x, y, w, h, (72, 196, 64), (28, 110, 40), alpha)
                 ink = (236, 255, 232)
@@ -920,11 +962,36 @@ class Screen(object):
             else:
                 fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), alpha)
                 ink = (220, 224, 232)
-            text_scale = 1 if name in ("down", "fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "fire", "tunnel") else None
+            text_scale = 1 if name in ("fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "fire", "tunnel") or self._custom_slot(name) is not None else None
             center_text(buf, label, box, ink, text_scale)
 
+    def _custom_slot(self, name):
+        if len(name) == 2 and name[0] == "c" and name[1] in "0123":
+            return int(name[1])
+        return None
+
+    def _custom_lit(self, name):
+        slot = self._custom_slot(name)
+        if self.custom_note.get(slot) == "OK":
+            return True
+        spec = self.custom.get(slot)
+        return bool(spec and spec["mode"] == "toggle" and self.toggle_on.get(spec["script"]))
+
+    def _custom_toggle(self, name):
+        spec = self.custom.get(self._custom_slot(name))
+        return bool(spec and spec["mode"] == "toggle")
+
     def paint_home(self, buf):
-        self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or ""))
+        self.refresh_buttons()
+        notes = tuple(self.custom_note.get(slot, "") for slot in range(4))
+        toggles = tuple(
+            bool(self.custom.get(slot) and self.toggle_on.get(self.custom[slot]["script"]))
+            for slot in range(4)
+        )
+        self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or "", self._btn_tag, notes, toggles))
+        label = clock_text()
+        self.clock_shown = label
+        center_line(buf, label, self.clock_box(), (236, 242, 248), SCALE)
 
     def paint_savers(self, buf):
         self._paint_cached("savers", self._draw_home, buf, (bool(self.idle_on),))
@@ -934,9 +1001,10 @@ class Screen(object):
 
     def _draw_confirm(self, buf, only=None):
         if only is None:
-            title = "SHUT DOWN THE PI?"
-            tw = text_width(title)
-            blit(buf, title, max(2, (W - tw) // 2), 2, (220, 224, 232))
+            title = self.confirm_title
+            scale = 2 if text_width(title, 2) <= W - 4 else 1
+            tw = text_width(title, scale)
+            blit(buf, title, max(2, (W - tw) // 2), 2, (220, 224, 232), scale)
         for name, label, _color, box in self.buttons():
             if only is not None and name != only:
                 continue
@@ -953,7 +1021,7 @@ class Screen(object):
             center_text(buf, label, box, ink, SCALE)
 
     def paint_confirm(self, buf):
-        self._paint_cached("confirm", self._draw_confirm, buf, ())
+        self._paint_cached("confirm", self._draw_confirm, buf, (self.confirm_title,))
 
     def _paint_cached(self, slot, draw, buf, extra):
         wall = load_wallpaper()
@@ -979,8 +1047,8 @@ class Screen(object):
             self.pressed = saved
             cache = {"key": key, "base": base, "pressed": pressed}
             _PAGE_CACHE[slot] = cache
-            if slot == "home":
-                _save_home_snapshot(base, self.idle_on, self.status)
+            if slot == "home" and not any(self.custom_note.values()):
+                _save_home_snapshot(base, self.idle_on, self.status, self._btn_tag)
         buf[:] = cache["base"]
         cols = cache["pressed"].get(self.pressed)
         if cols:
@@ -1015,6 +1083,15 @@ def warm_home():
     screen = Screen()
     buf = bytearray(fbutil.FB_BYTES)
     screen.paint(buf)
+
+
+def clock_text():
+    now = time.localtime()
+    hour = now.tm_hour % 12
+    if hour == 0:
+        hour = 12
+    suffix = "AM" if now.tm_hour < 12 else "PM"
+    return "%d:%02d %s" % (hour, now.tm_min, suffix)
 
 
 def present(fd, buf):
@@ -1077,19 +1154,6 @@ def stamp_loading(buf):
 def show_loading(fd, buf):
     stamp_loading(buf)
     present(fd, buf)
-
-
-def shutdown_pi(screen, fd, buf):
-    screen.page = "home"
-    screen.status = "SENDING"
-    screen.pressed = None
-    screen.paint(buf)
-    present(fd, buf)
-    try:
-        status = subprocess.call([SHUTDOWN])
-    except OSError:
-        status = 1
-    screen.status = "SENT" if status == 0 else "FAILED"
 
 
 IDLE_CONF = "/etc/dagganet-idle.conf"
@@ -1277,15 +1341,171 @@ def toggle_stock_fan(screen):
     refresh_fan(screen)
 
 
-def act(name, screen, fd, buf, x, y, raw_x, raw_y):
-    if name == "down":
-        screen.page = "confirm"
+SCRIPT_DIR = os.path.join(os.path.dirname(HERE), "custom-scripts")
+BUTTONS_CONF = "/etc/dagganet-buttons.conf"
+BUTTONS_STATE = "/etc/dagganet-button-state"
+_SCRIPT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+_LABEL_CHARS = _SCRIPT_CHARS[:62] + " "
+
+
+def _script_name_ok(name):
+    if not name or len(name) > 64:
+        return False
+    if name[0] not in _SCRIPT_CHARS[:62]:
+        return False
+    for ch in name:
+        if ch not in _SCRIPT_CHARS:
+            return False
+    return True
+
+
+def _label_ok(label):
+    if not label or len(label) > 16:
+        return False
+    for ch in label:
+        if ch not in _LABEL_CHARS:
+            return False
+    return True
+
+
+def button_tag():
+    try:
+        st = os.stat(BUTTONS_CONF)
+    except OSError:
+        return "none"
+    return "%d-%d" % (int(st.st_mtime), st.st_size)
+
+
+def load_custom_buttons():
+    slots = {}
+    current = {}
+
+    def take():
+        raw = current.get("slot", "")
+        if raw not in ("1", "2", "3", "4") or current.get("enabled") != "1":
+            return
+        label = current.get("label", "")
+        script = current.get("script", "")
+        mode = current.get("mode", "")
+        if mode not in ("oneshot", "toggle"):
+            return
+        if not _label_ok(label) or not _script_name_ok(script):
+            return
+        if not os.path.isfile(os.path.join(SCRIPT_DIR, script)):
+            return
+        slots[int(raw) - 1] = {
+            "label": label,
+            "script": script,
+            "mode": mode,
+            "confirm": current.get("confirm", "0") == "1",
+        }
+
+    try:
+        handle = open(BUTTONS_CONF, "r")
+    except OSError:
+        return {}
+    try:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            if "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            if key == "slot" and current:
+                take()
+                current = {}
+            current[key] = value.strip()
+        if current:
+            take()
+    finally:
+        handle.close()
+    return slots
+
+
+def load_toggle_state():
+    state = {}
+    try:
+        handle = open(BUTTONS_STATE, "r")
+    except OSError:
+        return state
+    try:
+        for line in handle:
+            if "=" not in line:
+                continue
+            script, value = line.strip().split("=", 1)
+            if _script_name_ok(script) and value in ("on", "off"):
+                state[script] = value == "on"
+    finally:
+        handle.close()
+    return state
+
+
+def save_toggle_state(state):
+    lines = []
+    for script in sorted(state):
+        if _script_name_ok(script):
+            lines.append("%s=%s" % (script, "on" if state[script] else "off"))
+    try:
+        handle = open(BUTTONS_STATE, "w")
+    except OSError:
         return
+    try:
+        handle.write("\n".join(lines) + ("\n" if lines else ""))
+    finally:
+        handle.close()
+
+
+def run_custom(screen, fd, buf, name):
+    slot = screen._custom_slot(name)
+    spec = None if slot is None else screen.custom.get(slot)
+    screen.page = "home"
+    screen.pressed = None
+    if spec is None:
+        return
+    cmd = ["/bin/sh", os.path.join(SCRIPT_DIR, spec["script"])]
+    if spec["mode"] == "toggle":
+        cmd.append("off" if screen.toggle_on.get(spec["script"]) else "on")
+    try:
+        status = subprocess.call(cmd, timeout=30)
+    except OSError:
+        status = 1
+    except subprocess.TimeoutExpired:
+        status = 1
+    if status == 0:
+        if spec["mode"] == "toggle":
+            screen.toggle_on[spec["script"]] = cmd[-1] == "on"
+            save_toggle_state(screen.toggle_on)
+            screen.custom_note[slot] = ""
+        else:
+            screen.custom_note[slot] = "OK"
+    else:
+        screen.custom_note[slot] = "FAILED"
+
+
+def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "no":
         screen.page = "home"
         return
     if name == "yes":
-        shutdown_pi(screen, fd, buf)
+        run_custom(screen, fd, buf, screen.confirm_action)
+        return
+    slot = screen._custom_slot(name)
+    if slot is not None:
+        screen.refresh_buttons()
+        spec = screen.custom.get(slot)
+        if not spec:
+            return
+        if spec["confirm"]:
+            if spec["mode"] == "toggle":
+                nxt = "OFF" if screen.toggle_on.get(spec["script"]) else "ON"
+                screen.confirm_title = spec["label"] + " " + nxt + "?"
+            else:
+                screen.confirm_title = spec["label"] + "?"
+            screen.confirm_action = name
+            screen.page = "confirm"
+            return
+        run_custom(screen, fd, buf, name)
         return
     shows = {
         "marquee": ["/bin/sh", os.path.join(HERE, "text_marquee.sh")],
@@ -1400,7 +1620,7 @@ def main():
     screen = Screen()
     buf = bytearray(fbutil.FB_BYTES)
     fd = os.open(fbutil.FB_DEV, os.O_RDWR)
-    snap = load_home_snapshot(screen.idle_on)
+    snap = load_home_snapshot(screen.idle_on, screen._btn_tag)
     if snap is not None:
         present(fd, snap)
     touch = os.open(fbutil.TOUCH_DEV, os.O_RDONLY)
@@ -1419,11 +1639,14 @@ def main():
     try:
         while not stop:
             try:
-                wait = 1.0 if screen.page == "fan" else None
+                wait = 1.0 if screen.page in ("fan", "home") else None
                 ready, _write, _err = select.select([touch, wake_r], [], [], wait)
                 if not ready:
                     if screen.page == "fan" and not stop:
                         refresh_fan(screen)
+                        screen.paint(buf)
+                        present(fd, buf)
+                    elif screen.page == "home" and not stop and clock_text() != screen.clock_shown:
                         screen.paint(buf)
                         present(fd, buf)
                     continue
