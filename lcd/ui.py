@@ -842,7 +842,7 @@ class Screen(object):
         )
 
     def clients_buttons(self):
-        pages = max(1, (len(self.clients) + 3) // 4)
+        pages = max(1, (len(self.clients) + CLIENT_ROWS - 1) // CLIENT_ROWS)
         if self.client_page >= pages:
             self.client_page = pages - 1
         if self.client_page < 0:
@@ -1091,10 +1091,12 @@ class Screen(object):
             center_text(buf, label, box, ink, 1)
 
     def paint_clients(self, buf):
-        pages = max(1, (len(self.clients) + 3) // 4)
+        pages = max(1, (len(self.clients) + CLIENT_ROWS - 1) // CLIENT_ROWS)
         if self.client_page >= pages:
             self.client_page = pages - 1
         self._paint_cached("clients", self._draw_clients, buf, (self.client_page, len(self.clients)))
+        fill_alpha(buf, 0, 0, W, H, (6, 8, 14), 110)
+        self._draw_clients(buf)
         paint_client_lines(buf, self.clients, self.client_page)
         self.clients_shown = tuple(self.clients)
 
@@ -1344,25 +1346,35 @@ def _ip_key(ip):
         return (999, 999, 999, 999)
 
 
+CLIENT_ROWS = 4
+CLIENT_LIST_H = 37
+
+
 def paint_client_lines(buf, clients, page):
-    chunk = clients[page * 4:(page + 1) * 4]
+    chunk = clients[page * CLIENT_ROWS:(page + 1) * CLIENT_ROWS]
     if not chunk:
-        center_line(buf, "NONE", (0, 0, W, 37), (236, 242, 248), 1)
+        center_line(buf, "NONE", (0, 0, W, CLIENT_LIST_H), (236, 242, 248), 1)
         return
-    ink = (236, 242, 248)
-    dim = (170, 206, 216)
-    for index, (host, ip) in enumerate(chunk):
-        y = 2 + index * 9
-        if not host:
-            blit(buf, ip, 2, y, ink, 1)
-            continue
+    ink = (244, 247, 252)
+    dim = (186, 220, 228)
+    line_h = 7
+    gap = 2
+    block = len(chunk) * line_h + (len(chunk) - 1) * gap
+    y = max(1, (CLIENT_LIST_H - block) // 2)
+    ip_col = 122
+    for host, ip in chunk:
         ip_w = text_width(ip, 1)
-        room = W - ip_w - 10
+        ip_x = ip_col
+        if ip_x + ip_w > W - 4:
+            ip_x = max(88, W - 4 - ip_w)
+        room = ip_x - 8
         shown = host
         while shown and text_width(shown, 1) > room:
             shown = shown[:-1]
-        blit(buf, shown, 2, y, ink, 1)
-        blit(buf, ip, W - ip_w - 2, y, dim, 1)
+        if shown:
+            blit(buf, shown, 4, y, ink, 1)
+        blit(buf, ip, ip_x, y, dim, 1)
+        y += line_h + gap
 
 
 def present(fd, buf):
@@ -1601,16 +1613,20 @@ def read_cpu_pct(prev):
 
 
 def _rate_text(per_sec):
+    # per_sec is bytes. Show kilobits, megabits, or gigabits (1000-based).
     if per_sec < 0:
         per_sec = 0
-    value = float(per_sec)
-    suffix = "B"
-    for step, name in ((1024, "K"), (1024, "M"), (1024, "G")):
-        if value < 1024:
-            break
-        value /= step
-        suffix = name
-    if suffix == "B" or value >= 10:
+    value = float(per_sec) * 8.0
+    suffix = "K"
+    if value >= 1000000000:
+        value /= 1000000000.0
+        suffix = "G"
+    elif value >= 1000000:
+        value /= 1000000.0
+        suffix = "M"
+    else:
+        value /= 1000.0
+    if value >= 10:
         return "%d%s" % (int(value), suffix)
     text = "%.1f" % value
     if text.endswith(".0"):
