@@ -195,6 +195,8 @@ Put a shell script in `custom-scripts/` and pick it for the button on the LuCI p
 
 The UI and the screen savers run on Windows, macOS or Linux with Python 3 and tkinter. Router-only commands are logged instead of run, and stats and clients are faked.
 
+![desktop preview](docs/screenshots/desktop-preview.jpg)
+
 ```sh
 python tools/preview.py
 python tools/preview.py --page debug --scale 4
