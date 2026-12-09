@@ -10,7 +10,6 @@ import signal
 import struct
 import subprocess
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "demos"))
@@ -212,19 +211,6 @@ def map_point(raw_x, raw_y):
     return x, y
 
 
-def wait_for_gl_screen():
-    # The init script returns while the process is still painting.
-    for _ in range(20):
-        if subprocess.call(
-            ["pidof", "gl_screen"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        ) != 0:
-            break
-        time.sleep(0.5)
-    time.sleep(1)
-
-
 def main():
     stop = False
     caught = None
@@ -238,8 +224,7 @@ def main():
     signal.signal(signal.SIGTERM, handle)
     if not SWITCH:
         fbutil.gl_screen("stop")
-    wait_for_gl_screen()
-    fbutil.prime_left_column()
+        fbutil.prime_left_column()
     screen = Screen()
     buf = bytearray(fbutil.FB_BYTES)
     fd = os.open(fbutil.FB_DEV, os.O_RDWR)
@@ -252,11 +237,6 @@ def main():
         sys.stderr.write("axis x=%s y=%s mt=%s %s\n" % (x_axis, y_axis, mt_x, mt_y))
     screen.paint(buf)
     present(fd, buf)
-    # A last stock frame can still be in flight. Draw again after it lands.
-    time.sleep(1)
-    if not stop:
-        screen.paint(buf)
-        present(fd, buf)
     pending_x = None
     pending_y = None
     down = False

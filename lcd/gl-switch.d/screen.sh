@@ -3,6 +3,7 @@
 # Installed to /etc/gl-switch.d/screen.sh by lcd/setup-ui.sh.
 
 UI=/root/dagganet/lcd/ui.py
+HANDOFF=/root/dagganet/lcd/handoff.py
 PID=/var/run/dagganet-ui.pid
 
 stop_idle() {
@@ -28,18 +29,8 @@ stop_ui() {
 case "$1" in
 	on)
 		stop_idle
-		/etc/init.d/gl_screen stop
-		# stop returns before the process has exited. It can still paint
-		# one more frame after the event screen is up.
-		i=0
-		while pidof gl_screen >/dev/null 2>&1; do
-			i=$((i + 1))
-			[ "$i" -ge 20 ] && break
-			sleep 1
-		done
-		sleep 1
 		stop_ui
-		start-stop-daemon -S -b -m -p "$PID" -x python3 -- "$UI" --switch
+		start-stop-daemon -S -b -m -p "$PID" -x python3 -- "$HANDOFF"
 		;;
 	off)
 		stop_idle
