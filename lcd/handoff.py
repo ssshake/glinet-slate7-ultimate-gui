@@ -6,6 +6,7 @@
 import os
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,9 +21,10 @@ def animate_until(done):
     # transition opens on that picture instead of a black frame.
     ui.paint_wait(buf, 0)
     fbutil.flash(buf)
-    # The wallpaper is already up. Build the button picture behind it so the
-    # UI can open on the finished screen instead of blank buttons.
-    ui.warm_home()
+    # Build the button picture while the bar keeps moving.
+    ui._SHARE = True
+    worker = threading.Thread(target=ui.warm_home)
+    worker.start()
     fd = os.open(fbutil.FB_DEV, os.O_RDWR)
     tick = 1
     deadline = time.monotonic() + 20
@@ -31,10 +33,11 @@ def animate_until(done):
             ui.paint_wait(buf, tick)
             tick += 1
             ui.present(fd, buf)
-            if done():
+            if done() and not worker.is_alive():
                 break
             time.sleep(0.05)
     finally:
+        worker.join()
         os.close(fd)
 
 

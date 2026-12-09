@@ -153,6 +153,15 @@ def _in_round(x, y, w, h, xx, yy, radius):
     return dx * dx + dy * dy <= radius * radius
 
 
+_SHARE = False
+
+
+def _share():
+    # Let the please-wait bar run while the home picture is built.
+    if _SHARE:
+        time.sleep(0)
+
+
 def fill_alpha(buf, x, y, w, h, color, alpha, radius=0):
     x0 = max(0, x)
     y0 = max(0, y)
@@ -164,6 +173,7 @@ def fill_alpha(buf, x, y, w, h, color, alpha, radius=0):
             if r and not _in_round(x, y, w, h, xx, yy, r):
                 continue
             _blend(buf, xx, yy, color, alpha)
+        _share()
 
 
 def fill_round(buf, x, y, w, h, color, alpha, radius):
@@ -218,6 +228,7 @@ def fill_vgrad(buf, x, y, w, h, top, bottom, alpha=255, radius=0):
                 fill(buf, xx, yy, 1, 1, color)
             else:
                 _blend(buf, xx, yy, color, alpha)
+        _share()
 
 
 def fill_range(buf, x, y, w, h):
