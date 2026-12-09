@@ -58,6 +58,14 @@ SAVER_FRAMES = {
     "fish": 240,
 }
 
+# GIFs are smaller than the stills so the README stays light.
+GIF_ZOOM = 2
+GIF_MS = 50
+GIF_SECONDS = {
+    "life": 6,
+    "fish": 6,
+}
+
 
 def crop_wallpaper(src, dest):
     image = Image.open(src).convert("RGB")
@@ -85,16 +93,44 @@ def save(name, buf, zoom):
     print("wrote " + os.path.relpath(path, ROOT))
 
 
-def save_marquee(lines, zoom, step=4):
-    # One full loop, moving step columns per frame at the panel's scroll speed.
-    player = preview.MarqueePlayer(lines)
-    frames = []
-    for offset in range(player.total, 0, -step):
-        frames.append(picture(preview.text_marquee.frame_at(player.on, offset), zoom))
-    path = os.path.join(OUT, "saver-marquee.gif")
-    ms = int(round(preview.text_marquee.SPEED_S * 1000 * step / 2.0))
+def save_gif(name, frames, ms):
+    # Per-frame palettes without dithering keep the pixel art flat.
+    frames = [frame.quantize(colors=255, dither=Image.Dither.NONE) for frame in frames]
+    path = os.path.join(OUT, name + ".gif")
     frames[0].save(path, save_all=True, append_images=frames[1:], duration=ms, loop=0, optimize=True)
-    print("wrote " + os.path.relpath(path, ROOT))
+    print("wrote %s (%d frames, %d KB)" % (os.path.relpath(path, ROOT), len(frames), os.path.getsize(path) // 1024))
+
+
+def shoot_marquee(lines, zoom, step=4):
+    player = preview.MarqueePlayer(lines)
+    # The strip scrolls by counting down, so this lands on the first word.
+    save("saver-marquee", preview.text_marquee.frame_at(player.on, player.total - 274), zoom)
+    # One full loop, moving step columns per frame at the panel's scroll speed.
+    frames = [
+        picture(preview.text_marquee.frame_at(player.on, offset), GIF_ZOOM)
+        for offset in range(player.total, 0, -step)
+    ]
+    save_gif("saver-marquee", frames, int(round(preview.text_marquee.SPEED_S * 1000 * step / 2.0)))
+
+
+def record(player, buf, seconds):
+    # Plays the saver on a simulated clock, keeping one frame per GIF tick.
+    tick = GIF_MS / 1000.0
+    rate = player.step if isinstance(player, preview.PlayPlayer) else player.interval
+    owed = 0.0
+    frames = []
+    for _ in range(int(seconds / tick)):
+        owed += tick
+        while owed >= rate:
+            owed -= rate
+            if isinstance(player, preview.PlayPlayer):
+                player.advance()
+            else:
+                player.frame(buf)
+        if isinstance(player, preview.PlayPlayer):
+            player.draw(buf)
+        frames.append(picture(buf, GIF_ZOOM))
+    return frames
 
 
 def pin_stats():
@@ -131,7 +167,7 @@ def shoot_pages(zoom):
 
 
 def shoot_savers(zoom):
-    save_marquee(list(MARQUEE), zoom)
+    shoot_marquee(list(MARQUEE), zoom)
 
     for name in preview.LAUNCHERS:
         if name == "marquee":
@@ -141,8 +177,8 @@ def shoot_savers(zoom):
         buf = bytearray(preview.fbutil.FB_BYTES)
         frames = SAVER_FRAMES.get(name, 120)
         if isinstance(player, preview.PlayPlayer):
-            # Life holds a fresh board for a second and a half of wall time.
-            player.advance.__globals__["NEED_PAUSE"] = False
+            # Life holds each fresh board for a second and a half of wall time.
+            player.advance.__globals__["PAUSE"] = 0
             for _ in range(frames):
                 player.advance()
             player.draw(buf)
@@ -150,6 +186,8 @@ def shoot_savers(zoom):
             for _ in range(frames):
                 player.frame(buf)
         save("saver-" + name, buf, zoom)
+        # The animation carries on from the still.
+        save_gif("saver-" + name, record(player, buf, GIF_SECONDS.get(name, 4)), GIF_MS)
 
 
 def main():

@@ -52,22 +52,22 @@ Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or
 <table>
   <tr>
     <td><img src="docs/screenshots/saver-marquee.gif" alt="Marquee"><br><b>Marquee</b>: scrolling text in colored, optionally blinking segments, written on the LuCI page.</td>
-    <td><img src="docs/screenshots/saver-matrix.png" alt="Matrix"><br><b>Matrix</b>: falling green code.</td>
+    <td><img src="docs/screenshots/saver-matrix.gif" alt="Matrix"><br><b>Matrix</b>: falling green code.</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/saver-starfield.png" alt="Starfield"><br><b>Starfield</b>: the Windows 95 classic.</td>
-    <td><img src="docs/screenshots/saver-plasma.png" alt="Plasma"><br><b>Plasma</b>: shifting color waves.</td>
+    <td><img src="docs/screenshots/saver-starfield.gif" alt="Starfield"><br><b>Starfield</b>: the Windows 95 classic.</td>
+    <td><img src="docs/screenshots/saver-plasma.gif" alt="Plasma"><br><b>Plasma</b>: shifting color waves.</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/saver-mystify.png" alt="Mystify"><br><b>Mystify</b>: bouncing polygons with trails.</td>
-    <td><img src="docs/screenshots/saver-party.png" alt="Party"><br><b>Party</b>: a rainbow light bar.</td>
+    <td><img src="docs/screenshots/saver-mystify.gif" alt="Mystify"><br><b>Mystify</b>: bouncing polygons with trails.</td>
+    <td><img src="docs/screenshots/saver-party.gif" alt="Party"><br><b>Party</b>: a rainbow light bar.</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/saver-comet.png" alt="Comet"><br><b>Comet</b>: an LED strip with a running head and a cyan tail.</td>
-    <td><img src="docs/screenshots/saver-life.png" alt="Life"><br><b>Life</b>: Conway's Game of Life, with cells that cool as they age.</td>
+    <td><img src="docs/screenshots/saver-comet.gif" alt="Comet"><br><b>Comet</b>: an LED strip with a running head and a cyan tail.</td>
+    <td><img src="docs/screenshots/saver-life.gif" alt="Life"><br><b>Life</b>: Conway's Game of Life, with cells that cool as they age.</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/saver-fish.png" alt="Fish"><br><b>Fish</b>: an aquarium with roaming fish, swaying weed, bubbles and clams.</td>
+    <td><img src="docs/screenshots/saver-fish.gif" alt="Fish"><br><b>Fish</b>: an aquarium with roaming fish, swaying weed, bubbles and clams.</td>
     <td></td>
   </tr>
 </table>
@@ -78,11 +78,15 @@ The idle screen saver starts after a set number of quiet minutes. It can show on
 
 Installing adds **Services → DaGGaNet** to LuCI. From there you can:
 
-- Write the marquee text as segments, each with its own color and blink. A row of symbols (♫ ☺ ▲ and more) can be copied into the text.
+- Write the marquee text as segments, each with its own color and blink. A live preview shows the result, and a grid of symbols (♫ ☺ ▲ and more) can be copied into the text.
 - Play or stop any screen saver on the LCD.
 - Turn on the idle screen saver, set its timeout and choose what it shows.
 - Set or release the fan override.
 - Set up the script button: label, script, one-shot or toggle, and whether to ask first.
+
+![Marquee, screen savers, idle screen saver and fan settings](docs/screenshots/web-admin1.jpg)
+
+![Screen savers, fan and script button settings](docs/screenshots/web-admin2.jpg)
 
 ## Requirements
 
@@ -167,7 +171,7 @@ The script:
 
 - Crops the wallpaper to the screen's shape.
 - Adds a fake "Custom Action" script button.
-- Records the marquee as an animated GIF of one full scroll.
+- Records an animated GIF of each screen saver at its real speed. The marquee GIF is one full scroll, and the rest are 4 to 6 seconds.
 - Pins the clock, stats, clients, fan and ping result, so reruns give the same images.
 - Writes every page and screen saver to `docs/screenshots/`.
 
