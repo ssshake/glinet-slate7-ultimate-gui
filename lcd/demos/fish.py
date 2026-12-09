@@ -41,6 +41,16 @@ YELLOW = {
     "e": (248, 250, 252),
     "p": (18, 16, 20),
 }
+PINK = {
+    "o": (255, 86, 146),
+    "b": (255, 170, 198),
+    "s": (186, 36, 96),
+    "f": (214, 48, 110),
+    "t": (255, 120, 170),
+    "h": (255, 210, 226),
+    "e": (248, 250, 252),
+    "p": (18, 16, 20),
+}
 ANGEL = {
     "o": (214, 222, 230),
     "b": (238, 240, 236),
@@ -199,6 +209,7 @@ def _faces(rows, colors):
 CLOWNS = _faces(BIG, CLOWN)
 BLUES = _faces(BIG, BLUE)
 YELLOWS = _faces(BIG, YELLOW)
+PINKS = _faces(BIG, PINK)
 ANGELS = _faces(ANGELFISH, ANGEL)
 MINNOWS = _faces(SMALL, MINNOW)
 
@@ -303,6 +314,7 @@ SWIMMERS = (
     _swimmer(MINNOWS, 150, 32, -1.15, 1.8),
     _swimmer(MINNOWS, 80, 58, 1.2, 1.6),
     _swimmer(ANGELS, 190, 12, -0.55, 1.6),
+    _swimmer(PINKS, 60, 4, 0.95, 2.4),
     _swimmer(CLOWNS, 18, 24, 0.8, 2.6),
     _swimmer(BLUES, 145, 37, -0.65, 2.2),
     _swimmer(YELLOWS, 78, 46, 0.5, 2.0),
