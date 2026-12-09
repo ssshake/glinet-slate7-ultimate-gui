@@ -1,10 +1,10 @@
 # GL-iNet Slate 7 - Ultimate Custom GUI (project name: DaGGaNet)
 
-A custom touch screen UI for the 76x284 LCD bar on the GL.iNet Slate 7 travel router. It suppliments the stock `gl_screen` with live router stats, a fan control, a connected clients list, a ping test, a scriptable button, a set of screen savers and a scrolling marquee!
+A custom touch screen UI for the 76x284 LCD screen on the GL.iNet Slate 7 travel router. It suppliments the stock `gl_screen` with screensavers, a scrolling marquee, customizable buttons, manual fan control, live router stats, a connected clients list, and a ping test!
 
-A LuCI page in the router's web admin configures all of it.
+A page in the router's web admin configures all of it.
 
-Best of all both UIs can co-exist thanks to using the physical toggle switch to seamlessly cycle between them. The router's side switch picks the screen. Left shows this UI, right shows the stock GL.iNet screen.
+Best of all both UIs can co-exist thanks to using the physical toggle switch to seamlessly cycle between them. The router's side switch picks the screen. Left shows this UI, right shows the stock GL.iNet screen. The transition between the stock screen and this new screen is seamless and looks properly integrated.
 
 ![Home screen](docs/screenshots/home.png)
 
@@ -80,13 +80,15 @@ The idle screen saver starts after a set number of quiet minutes. It can show on
 
 ## Side switch
 
+The physical toggle switch on the Slate 7 isn't really that useful for much out of the box, so I thought it was a perfect mechanism to be able to switch between the stock UI and this UI!
+
 The [setup script](#install) remaps the router's physical side switch for you. It installs a switch hook named `Custom_LCD_UI` and selects it as the switch function, so there is nothing to set by hand. Switch left (on) shows this UI and right (off) shows the stock GL.iNet screen.
 
 You can also set or change this in the GL.iNet admin panel under **System → Toggle Button Settings**. Pick **Custom_LCD_UI** under Toggle Button Function and press **Apply**. The option appears once the setup script has run. If the switch was ever given another function, choosing it here brings the screen swap back.
 
 ![GL.iNet Toggle Button Settings with Custom_LCD_UI selected](docs/screenshots/toggle-switch-settings.jpg)
 
-The setup script also stops `gl_screen` from starting by itself at boot, and the switch hook starts whichever screen matches the switch position. If you give the switch a different function, run `/etc/init.d/gl_screen enable` so the stock screen still comes up after a reboot.
+The setup script also replaced the default UI launcher on boot with a new one that detects which position the switch is in. This means you get to choose whether to show the stock UI or this new UI on start up by simply setting the switch. If you happen to give the switch a different function, run `/etc/init.d/gl_screen enable` so the stock screen still comes up after a reboot.
 
 ## Web UI
 
