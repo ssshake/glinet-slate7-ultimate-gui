@@ -8,11 +8,6 @@ Best of all both UIs can co-exist thanks to using the physical toggle switch to 
 
 ![Home screen](docs/screenshots/home.png)
 
-
-## Screens
-
-Every screenshot is rendered from the real drawing code. See [Screenshots](#screenshots) to regenerate them.
-
 ### Home
 
 The top row shows WAN throughput, CPU load, memory, CPU temperature and the number of connected clients. The clock sits in the middle. The backdrop is the wallpaper you set for the stock screen in the GL.iNet admin panel.
@@ -23,15 +18,15 @@ The top-left button runs a script of your choice, under a label you pick. Tappin
 
 ![Fan control](docs/screenshots/fan.png)
 
-Pick a fixed fan speed from 0% to 100%, or hand control back to the stock `gl_fan` with STOCK. The title shows the CPU temperature and fan RPM. An override survives a reboot.
+Pick a fixed fan speed from 0% to 100%, or revert control back to the stock `gl_fan` with the STOCK button. The title shows the CPU temperature and fan RPM. Your choices in this screen survive reboots. 
 
-The issue with the stock firmware's fan control is it only kicks the fan in at 70C which means the fan usually never runs and the device runs hotter than it needs to. I found that running the fan at 20% is basically silent and reduced the temperature of the CPU by up to 20C! Switching between manual and default control is dead simple. I prefer to leave mine at 20% all of the time. Even 40% is not that fast and cools it even further. 
+The issue with the stock firmware's fan control is it only kicks the fan in at 70C which means the fan usually never runs and the device runs hotter than it needs to. I found that running the fan at 20% is basically silent and reduced the temperature of the CPU by up to 20C! Switching between manual and default control is dead simple. I prefer to leave mine at 20% all of the time. Even 40% is not that loud and cools it even further. 
 
 ### Connected clients
 
 ![Connected clients](docs/screenshots/clients.png)
 
-Online devices with their hostname and IP, four to a page. The list comes from GL.iNet's own client tracking, with ARP and the DHCP leases as a fallback.
+Online devices with their hostname and IP, four to a page. The list comes from GL.iNet's own client tracking, with ARP and the DHCP leases as a fallback. I find this really useful to quickly looking up IPs when I'm on the road at event centers doing demos. 
 
 ### Network check
 
@@ -54,28 +49,13 @@ Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or
 
 ## Screen savers
 
-<table>
-  <tr>
-    <td><img src="docs/screenshots/saver-marquee.gif" alt="Marquee"><br><b>Marquee</b>: scrolling text in colored, optionally blinking segments, written on the LuCI page.</td>
-    <td><img src="docs/screenshots/saver-matrix.gif" alt="Matrix"><br><b>Matrix</b>: falling green code.</td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/saver-starfield.gif" alt="Starfield"><br><b>Starfield</b>: the Windows 95 classic.</td>
-    <td><img src="docs/screenshots/saver-plasma.gif" alt="Plasma"><br><b>Plasma</b>: shifting color waves.</td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/saver-mystify.gif" alt="Mystify"><br><b>Mystify</b>: bouncing polygons with trails.</td>
-    <td><img src="docs/screenshots/saver-party.gif" alt="Party"><br><b>Party</b>: a rainbow light bar.</td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/saver-comet.gif" alt="Comet"><br><b>Comet</b>: an LED strip with a running head and a cyan tail.</td>
-    <td><img src="docs/screenshots/saver-life.gif" alt="Life"><br><b>Life</b>: Conway's Game of Life, with cells that cool as they age.</td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/saver-fish.gif" alt="Fish"><br><b>Fish</b>: an aquarium with roaming fish, swaying weed, bubbles and clams.</td>
-    <td></td>
-  </tr>
-</table>
+|                                                                                                                                                |                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| ![Marquee](docs/screenshots/saver-marquee.gif) **Marquee**: scrolling text in colored, optionally blinking segments, written on the LuCI page. | ![Matrix](docs/screenshots/saver-matrix.gif) **Matrix**: falling green code.                                |
+| ![Starfield](docs/screenshots/saver-starfield.gif) **Starfield**: the Windows 95 classic.                                                      | ![Plasma](docs/screenshots/saver-plasma.gif) **Plasma**: shifting color waves.                              |
+| ![Mystify](docs/screenshots/saver-mystify.gif) **Mystify**: bouncing polygons with trails.                                                     | ![Party](docs/screenshots/saver-party.gif) **Party**: a rainbow light bar.                                  |
+| ![Comet](docs/screenshots/saver-comet.gif) **Comet**: an LED strip with a running head and a cyan tail.                                        | ![Life](docs/screenshots/saver-life.gif) **Life**: Conway's Game of Life, with cells that cool as they age. |
+| ![Fish](docs/screenshots/saver-fish.gif) **Fish**: an aquarium with roaming fish, swaying weed, bubbles and clams.                             |                                                                                                             |
 
 The idle screen saver starts after a set number of quiet minutes. It can show one screen saver or rotate through a list.
 
