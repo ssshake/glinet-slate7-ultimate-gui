@@ -55,15 +55,6 @@ def fan_pwm(percent):
     return int(math.ceil(percent * 255 / 100.0))
 
 
-def duty_percent(pwm):
-    for percent in FAN_SPEEDS:
-        if fan_pwm(percent) == pwm:
-            return percent
-    if pwm <= 0:
-        return 0
-    return int(math.ceil(pwm * 100 / 255.0))
-
-
 # Warm at 0% through a light neutral into cold at 100%.
 FAN_STOPS = (
     (232, 84, 16),
@@ -194,6 +185,13 @@ def center_text(buf, text, box, color, scale=None):
         ty += line_h + leading
 
 
+def center_line(buf, text, box, color, scale):
+    x, y, w, h = box
+    tw = text_width(text, scale)
+    th = 7 * scale
+    blit(buf, text, x + (w - tw) // 2, y + max(0, (h - th) // 2), color, scale)
+
+
 def lift(color):
     return tuple(min(255, channel + 50) for channel in color)
 
@@ -291,22 +289,8 @@ class Screen(object):
             rpm = "RPM --"
         else:
             rpm = "%d RPM" % self.rpm
-        left = temp + "  " + rpm
-        percent = None
-        if not self.fan_stock:
-            percent = "%d%%" % duty_percent(self.fan_duty)
-            total = left + "  " + percent
-        else:
-            total = left
-        start = max(2, (W - text_width(total)) // 2)
-        blit(buf, left, start, 2, (214, 222, 236))
-        if percent is not None:
-            try:
-                index = FAN_SPEEDS.index(duty_percent(self.fan_duty))
-                ink = fan_color(index)
-            except ValueError:
-                ink = (214, 222, 236)
-            blit(buf, percent, start + text_width(left + "  "), 2, ink)
+        title = temp + "  " + rpm
+        blit(buf, title, max(2, (W - text_width(title)) // 2), 2, (214, 222, 236))
         speeds = []
         others = []
         for name, label, color, box in self.buttons():
@@ -326,24 +310,23 @@ class Screen(object):
             pressed = name == self.pressed
             chosen = (not self.fan_stock and name == "s%d" % self.fan_duty)
             if pressed:
-                fill(buf, x, y, w, h, (255, 255, 255))
-                fill(buf, x, y + 3, w, h - 6, (8, 10, 16))
+                fill(buf, x, y, w, h, (8, 10, 16))
+            if chosen:
+                ink = (40, 230, 60) if index < 3 else (255, 40, 180)
+            elif pressed:
                 ink = (255, 255, 255)
             else:
-                if chosen:
-                    fill(buf, x, y, w, 2, (255, 255, 255))
-                    fill(buf, x, y + h - 2, w, 2, (255, 255, 255))
-                ink = (255, 255, 255) if index >= 4 else (32, 18, 8)
+                ink = (90, 52, 28) if index < 4 else (186, 206, 228)
             center_text(buf, label, box, ink, SCALE)
         for name, label, color, box in others:
             x, y, w, h = box
             if name == self.pressed:
                 fill(buf, x, y, w, h, (255, 255, 255))
                 fill(buf, x + 3, y + 3, w - 6, h - 6, (8, 10, 16))
-                center_text(buf, label, box, (255, 255, 255), 1)
+                center_line(buf, label, box, (255, 255, 255), SCALE)
             else:
                 fill(buf, x, y, w, h, color)
-                center_text(buf, label, box, (244, 246, 252), 1)
+                center_line(buf, label, box, (244, 246, 252), SCALE)
 
     def paint(self, buf):
         if self.page == "fan":
