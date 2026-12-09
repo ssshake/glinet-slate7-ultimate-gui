@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+# A small aquarium. Touch the screen or Ctrl+C to stop.
+#   python3 /root/dagganet/lcd/demos/fish.py
+
+import math
+import random
+
+import fbutil
+
+W = fbutil.W
+H = fbutil.H
+
+# Body, belly, stripe, fin, tail, highlight, eye, pupil.
+CLOWN = {
+    "o": (255, 122, 28),
+    "b": (255, 176, 92),
+    "s": (255, 255, 255),
+    "f": (240, 78, 18),
+    "t": (214, 62, 16),
+    "h": (255, 214, 150),
+    "e": (248, 250, 252),
+    "p": (18, 16, 20),
+}
+BLUE = {
+    "o": (28, 118, 226),
+    "b": (92, 186, 246),
+    "s": (16, 64, 150),
+    "f": (16, 78, 176),
+    "t": (255, 214, 48),
+    "h": (170, 220, 255),
+    "e": (248, 250, 252),
+    "p": (18, 16, 20),
+}
+YELLOW = {
+    "o": (255, 206, 36),
+    "b": (255, 232, 140),
+    "s": (214, 150, 16),
+    "f": (232, 150, 18),
+    "t": (255, 236, 90),
+    "h": (255, 248, 200),
+    "e": (248, 250, 252),
+    "p": (18, 16, 20),
+}
+PINK = {
+    "o": (255, 86, 146),
+    "b": (255, 170, 198),
+    "s": (186, 36, 96),
+    "f": (214, 48, 110),
+    "t": (255, 120, 170),
+    "h": (255, 210, 226),
+    "e": (248, 250, 252),
+    "p": (18, 16, 20),
+}
+MINNOW = {
+    "o": (186, 206, 214),
+    "b": (220, 230, 234),
+    "s": (120, 150, 164),
+    "f": (140, 170, 184),
+    "t": (150, 176, 188),
+    "h": (236, 244, 246),
+    "e": (248, 250, 252),
+    "p": (18, 16, 20),
+}
+
+# Head is on the right. The tail is the left third and wags as its own frame.
+BIG = (
+    "..........tttt...............",
+    "........tttttttfff...........",
+    "......ttttoooooooofff........",
+    "....tttoooossssoooosssfff....",
+    "..tttooooossssooooossssoof...",
+    ".ttooooooooooooooooooohhhef..",
+    "ttoobbbbbbbbbbbbbbbbbohhhepf.",
+    ".ttooooooooooooooooooohhhef..",
+    "..tttooooossssooooossssoof...",
+    "....tttoooossssoooosssfff....",
+    "......ttttoooooooofff........",
+    "........tttttttfff...........",
+    "..........tttt...............",
+)
+SMALL = (
+    ".....tt........",
+    "...tttt.oooff..",
+    "..ttttoooooef..",
+    ".ttttooooooepf.",
+    "..ttttoooooef..",
+    "...tttt.oooff..",
+    ".....tt........",
+)
+
+
+def _mirror_rows(rows):
+    return tuple(row[::-1] for row in rows)
+
+
+def _sprite(rows, colors, wag):
+    height = len(rows)
+    width = len(rows[0])
+    tail = width // 3
+    grid = [[None] * height for _ in range(width)]
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch == ".":
+                continue
+            sy = y
+            if x < tail and wag:
+                sy = y + wag
+            if sy < 0 or sy >= height:
+                continue
+            grid[x][sy] = colors.get(ch, colors["o"])
+    for x in range(width):
+        for y in range(height):
+            color = grid[x][y]
+            if color is None or color == colors["e"] or color == colors["p"]:
+                continue
+            edge = (
+                x == 0 or y == 0 or x == width - 1 or y == height - 1
+                or grid[x - 1][y] is None or grid[x + 1][y] is None
+                or grid[x][y - 1] is None or grid[x][y + 1] is None
+            )
+            if edge:
+                r, g, b = color
+                grid[x][y] = (r // 5, g // 5, b // 5)
+    cols = []
+    for x in range(width):
+        runs = []
+        y = 0
+        while y < height:
+            if grid[x][y] is None:
+                y += 1
+                continue
+            y0 = y
+            blob = bytearray()
+            while y < height and grid[x][y] is not None:
+                lo, hi = fbutil.pack(*grid[x][y])
+                blob.append(lo)
+                blob.append(hi)
+                y += 1
+            runs.append((y0, bytes(blob)))
+        cols.append(runs)
+    return cols
+
+
+def _pair(rows, colors):
+    right = (_sprite(rows, colors, -1), _sprite(rows, colors, 1))
+    left_rows = _mirror_rows(rows)
+    left = (_sprite(left_rows, colors, -1), _sprite(left_rows, colors, 1))
+    return right, left
+
+
+CLOWNS = _pair(BIG, CLOWN)
+BLUES = _pair(BIG, BLUE)
+YELLOWS = _pair(BIG, YELLOW)
+PINKS = _pair(BIG, PINK)
+MINNOWS = _pair(SMALL, MINNOW)
+
+
+def _water():
+    buf = bytearray(fbutil.FB_BYTES)
+    offs = fbutil.COL_OFF
+    for x in range(W):
+        start = offs[x]
+        for y in range(H):
+            if y >= H - 7:
+                grain = (x * 19 + y * 7) % 17
+                if grain < 2:
+                    color = (150, 124, 70)
+                elif grain > 14:
+                    color = (214, 190, 120)
+                else:
+                    color = (186, 162, 92)
+            else:
+                t = y / float(H - 8)
+                color = (
+                    int(10 + (1.0 - t) * 16),
+                    int(48 + (1.0 - t) * 78),
+                    int(86 + (1.0 - t) * 96),
+                )
+            lo, hi = fbutil.pack(*color)
+            buf[start + (y << 1)] = lo
+            buf[start + (y << 1) + 1] = hi
+    _rock(buf, 58, H - 9, 16, 6, (92, 86, 78), (132, 124, 112))
+    _rock(buf, 168, H - 8, 22, 6, (78, 84, 90), (120, 128, 134))
+    _rock(buf, 236, H - 10, 12, 5, (96, 78, 64), (146, 118, 96))
+    return buf
+
+
+def _rock(buf, cx, cy, rx, ry, shade, light):
+    offs = fbutil.COL_OFF
+    for y in range(cy - ry, cy + ry + 1):
+        if y < 0 or y >= H:
+            continue
+        dy = (y - cy) / float(ry)
+        span = int(rx * math.sqrt(max(0.0, 1.0 - dy * dy)))
+        for x in range(cx - span, cx + span + 1):
+            if x < 0 or x >= W:
+                continue
+            color = light if y < cy else shade
+            lo, hi = fbutil.pack(*color)
+            start = offs[x] + (y << 1)
+            buf[start] = lo
+            buf[start + 1] = hi
+
+
+BASE = _water()
+
+def _weed_ink(color):
+    lo, hi = fbutil.pack(*color)
+    tip = (
+        min(255, color[0] + 40),
+        min(255, color[1] + 50),
+        min(255, color[2] + 20),
+    )
+    tip_lo, tip_hi = fbutil.pack(*tip)
+    return (lo, hi, tip_lo, tip_hi)
+
+
+WEED = tuple(
+    (x0, height, phase, color) + _weed_ink(color)
+    for x0, height, phase, color in (
+        (24, 34, 0.4, (18, 130, 52)),
+        (46, 26, 1.7, (28, 150, 64)),
+        (118, 30, 2.4, (16, 118, 58)),
+        (206, 36, 0.8, (22, 142, 48)),
+        (252, 24, 2.0, (30, 160, 70)),
+    )
+)
+
+
+def _swimmer(sprites, x, y, speed, bob):
+    return {
+        "right": sprites[0],
+        "left": sprites[1],
+        "x": float(x),
+        "y": float(y),
+        "home": float(y),
+        "speed": speed,
+        "bob": bob,
+        "phase": random.random() * 6.28,
+        "width": len(sprites[0][0]),
+    }
+
+
+# Each fish keeps its own depth so they pass instead of stacking.
+SWIMMERS = (
+    _swimmer(MINNOWS, 8, 0, 1.5, 0.5),
+    _swimmer(MINNOWS, 36, 1, 1.4, 0.4),
+    _swimmer(MINNOWS, 64, 0, 1.55, 0.5),
+    _swimmer(PINKS, 190, 10, -0.95, 1.2),
+    _swimmer(CLOWNS, 18, 24, 0.8, 1.3),
+    _swimmer(BLUES, 145, 37, -0.65, 1.1),
+    _swimmer(YELLOWS, 78, 46, 0.5, 0.7),
+)
+
+BUBBLES = [
+    {"x": random.randrange(8, W - 8), "y": random.randrange(0, H), "r": 1 + (i % 3), "v": 0.35 + (i % 4) * 0.12}
+    for i in range(14)
+]
+
+
+def _stamp(buf, sprite, ox, oy):
+    # One slice copy per solid run, same idea as the comet lamps.
+    offs = fbutil.COL_OFF
+    limit = H
+    for dx, runs in enumerate(sprite):
+        x = ox + dx
+        if x < 0 or x >= W:
+            continue
+        base = offs[x]
+        for y0, blob in runs:
+            y = oy + y0
+            data = blob
+            if y < 0:
+                skip = -y
+                if skip >= (len(data) >> 1):
+                    continue
+                data = data[skip << 1:]
+                y = 0
+            room = limit - y
+            if room <= 0:
+                continue
+            nbytes = room << 1
+            if len(data) > nbytes:
+                data = data[:nbytes]
+            start = base + (y << 1)
+            buf[start:start + len(data)] = data
+
+
+def _weed(buf, tick):
+    offs = fbutil.COL_OFF
+    for x0, height, phase, color, lo, hi, tip_lo, tip_hi in WEED:
+        for i in range(height):
+            y = H - 8 - i
+            if y < 0:
+                break
+            sway = int(math.sin(tick * 0.07 + phase + i * 0.22) * (1.2 + i * 0.06))
+            x = x0 + sway
+            if x < 0 or x >= W:
+                continue
+            start = offs[x] + (y << 1)
+            if i > height - 5:
+                buf[start] = tip_lo
+                buf[start + 1] = tip_hi
+            else:
+                buf[start] = lo
+                buf[start + 1] = hi
+            if i < height // 2 and 0 <= x + 1 < W:
+                nxt = offs[x + 1] + (y << 1)
+                buf[nxt] = lo
+                buf[nxt + 1] = hi
+
+
+BUBBLE = fbutil.pack(210, 236, 246)
+BUBBLE_RINGS = {}
+for _radius in (2, 3):
+    _pts = []
+    for _deg in range(0, 360, 28):
+        _rad = _deg * 0.0174533
+        _pts.append((int(round(math.cos(_rad) * _radius)), int(round(math.sin(_rad) * _radius))))
+    BUBBLE_RINGS[_radius] = tuple(_pts)
+
+
+def _bubble(buf, x, y, radius):
+    lo, hi = BUBBLE
+    plot = fbutil.plot
+    if radius <= 1:
+        plot(buf, x, y, lo, hi)
+        plot(buf, x - 1, y, lo, hi)
+        plot(buf, x + 1, y, lo, hi)
+        plot(buf, x, y - 1, lo, hi)
+        plot(buf, x, y + 1, lo, hi)
+        return
+    for dx, dy in BUBBLE_RINGS[radius]:
+        plot(buf, x + dx, y + dy, lo, hi)
+    plot(buf, x - radius + 1, y - radius + 1, lo, hi)
+
+
+def advance():
+    for fish in SWIMMERS:
+        fish["x"] += fish["speed"]
+        fish["phase"] += 0.08
+        width = fish["width"]
+        if fish["speed"] > 0 and fish["x"] > W + 2:
+            fish["x"] = -width
+        elif fish["speed"] < 0 and fish["x"] < -width - 2:
+            fish["x"] = W + 2
+        fish["y"] = fish["home"] + math.sin(fish["phase"]) * fish["bob"]
+    for bubble in BUBBLES:
+        bubble["y"] -= bubble["v"]
+        bubble["x"] += math.sin(bubble["y"] * 0.15) * 0.15
+        if bubble["y"] < -4:
+            bubble["y"] = H - 8
+            bubble["x"] = random.uniform(6, W - 6)
+
+
+def draw(buf):
+    tick = draw.tick
+    draw.tick += 1
+    buf[:] = BASE
+    _weed(buf, tick)
+    frame = (tick // 8) & 1
+    for fish in SWIMMERS:
+        # Head is the eye end of the bitmap. That end has to lead.
+        sprites = fish["left"] if fish["speed"] > 0 else fish["right"]
+        _stamp(buf, sprites[frame], int(fish["x"]), int(fish["y"]))
+    for bubble in BUBBLES:
+        _bubble(buf, int(bubble["x"]), int(bubble["y"]), bubble["r"])
+
+
+draw.tick = 0
+
+if __name__ == "__main__":
+    # Same path as starfield and comet: one full-buffer write, no mmap.
+    fbutil.play(draw, advance, step=1.0 / 24.0, fps=24)
