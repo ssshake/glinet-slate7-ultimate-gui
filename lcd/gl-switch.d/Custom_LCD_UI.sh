@@ -9,6 +9,7 @@ HANDOFF=/root/dagganet/lcd/handoff.py
 PID=/var/run/dagganet-ui.pid
 MODE=/var/run/dagganet-ui.mode
 SHOWING=/var/run/dagganet-showing
+WAIT_STOCK=/var/run/dagganet-wait-stock
 
 stop_ui() {
 	if [ -f "$PID" ]; then
@@ -38,7 +39,15 @@ case "$1" in
 		if [ -f "$SHOWING" ]; then
 			exit 0
 		fi
+		: > "$WAIT_STOCK"
 		stop_ui
+		i=0
+		while pgrep -f '/root/dagganet/lcd/ui[.]py' >/dev/null; do
+			i=$((i + 1))
+			[ "$i" -gt 3 ] && break
+			sleep 1
+		done
+		rm -f "$WAIT_STOCK"
 		/etc/init.d/gl_screen start
 		;;
 	*)

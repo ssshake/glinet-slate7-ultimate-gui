@@ -14,26 +14,22 @@ sys.path.insert(0, os.path.join(HERE, "demos"))
 import fbutil
 import ui
 
-BG = (18, 22, 28)
-FG = (170, 186, 198)
-MARK = (120, 150, 170)
-
-
-def paint_wait(buf, tick):
-    ui.fill(buf, 0, 0, ui.W, ui.H, BG)
-    label = "PLEASE WAIT"
-    width = ui.text_width(label)
-    ui.blit(buf, label, max(4, (ui.W - width) // 2), 22, FG)
-    track_w = 140
-    track_x = (ui.W - track_w) // 2
-    track_y = 48
-    ui.fill(buf, track_x, track_y, track_w, 6, (36, 42, 50))
-    mark = 28
-    travel = track_w - mark
-    pos = (tick * 8) % (travel * 2)
-    if pos > travel:
-        pos = travel * 2 - pos
-    ui.fill(buf, track_x + pos, track_y, mark, 6, MARK)
+def animate_until(done):
+    fbutil.prime_left_column()
+    buf = bytearray(fbutil.FB_BYTES)
+    fd = os.open(fbutil.FB_DEV, os.O_RDWR)
+    tick = 0
+    deadline = time.monotonic() + 20
+    try:
+        while time.monotonic() < deadline:
+            ui.paint_wait(buf, tick)
+            tick += 1
+            ui.present(fd, buf)
+            if done():
+                break
+            time.sleep(0.05)
+    finally:
+        os.close(fd)
 
 
 def main():
@@ -42,20 +38,9 @@ def main():
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    fbutil.prime_left_column()
-    buf = bytearray(fbutil.FB_BYTES)
-    fd = os.open(fbutil.FB_DEV, os.O_RDWR)
-    tick = 0
     try:
-        while proc.poll() is None:
-            paint_wait(buf, tick)
-            tick += 1
-            ui.present(fd, buf)
-            time.sleep(0.05)
-        paint_wait(buf, tick)
-        ui.present(fd, buf)
+        animate_until(lambda: proc.poll() is not None)
     finally:
-        os.close(fd)
         proc.wait()
     os.execv(sys.executable, [sys.executable, os.path.join(HERE, "ui.py"), "--switch"])
 

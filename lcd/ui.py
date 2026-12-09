@@ -265,6 +265,38 @@ def present(fd, buf):
     fbutil._present(fd, buf)
 
 
+def paint_wait(buf, tick):
+    bg = (18, 22, 28)
+    fill(buf, 0, 0, W, H, bg)
+    label = "PLEASE WAIT"
+    width = text_width(label)
+    blit(buf, label, max(4, (W - width) // 2), 22, (170, 186, 198))
+    track_w = 140
+    track_x = (W - track_w) // 2
+    track_y = 48
+    fill(buf, track_x, track_y, track_w, 6, (36, 42, 50))
+    mark = 28
+    travel = track_w - mark
+    pos = (tick * 8) % (travel * 2)
+    if pos > travel:
+        pos = travel * 2 - pos
+    fill(buf, track_x + pos, track_y, mark, 6, (120, 150, 170))
+
+
+def play_wait(fd, seconds=1.4):
+    buf = bytearray(fbutil.FB_BYTES)
+    tick = 0
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        paint_wait(buf, tick)
+        tick += 1
+        present(fd, buf)
+        try:
+            time.sleep(0.05)
+        except InterruptedError:
+            continue
+
+
 def show_loading(fd, buf):
     label = "LOADING..."
     tw = text_width(label)
@@ -632,6 +664,8 @@ def main():
                         screen.paint(buf)
                         present(fd, buf)
     finally:
+        if caught == signal.SIGTERM and os.path.exists("/var/run/dagganet-wait-stock"):
+            play_wait(fd)
         signal.set_wakeup_fd(-1)
         os.close(wake_r)
         os.close(wake_w)
