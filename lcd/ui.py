@@ -866,14 +866,6 @@ class Screen(object):
             text_scale = 1 if name in ("down", "fan", "idle") else None
             center_text(buf, label, box, ink, text_scale)
 
-    def paint_cheap(self, buf):
-        # Solid buttons, no wallpaper blend. Fast enough to cover the black gap.
-        fill(buf, 0, 0, W, H, (16, 17, 20))
-        saved = self.pressed
-        self.pressed = None
-        self._draw_home(buf, alpha=255)
-        self.pressed = saved
-
     def paint_home(self, buf):
         self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or ""))
 
@@ -948,6 +940,14 @@ class Screen(object):
         return None
 
 
+def warm_home():
+    # Build the real home picture, including the wallpaper, and store it.
+    # Please-wait calls this so the first UI frame is already finished.
+    screen = Screen()
+    buf = bytearray(fbutil.FB_BYTES)
+    screen.paint(buf)
+
+
 def present(fd, buf):
     fbutil._present(fd, buf)
 
@@ -968,13 +968,13 @@ def paint_wait(buf, tick):
     track_w = 140
     track_x = (W - track_w) // 2
     track_y = 48
-    fill(buf, track_x, track_y, track_w, 6, (36, 42, 50))
+    fill(buf, track_x, track_y, track_w, 6, (22, 52, 58))
     mark = 28
     travel = track_w - mark
     pos = (tick * 8) % (travel * 2)
     if pos > travel:
         pos = travel * 2 - pos
-    fill(buf, track_x + pos, track_y, mark, 6, (120, 150, 170))
+    fill(buf, track_x + pos, track_y, mark, 6, (72, 196, 206))
 
 
 def play_wait(fd, seconds=1.4):
@@ -1280,10 +1280,6 @@ def main():
     snap = load_home_snapshot(screen.idle_on)
     if snap is not None:
         present(fd, snap)
-    else:
-        cheap = bytearray(fbutil.FB_BYTES)
-        screen.paint_cheap(cheap)
-        present(fd, cheap)
     touch = os.open(fbutil.TOUCH_DEV, os.O_RDONLY)
     x_axis = read_axis(touch, ABS_X)
     y_axis = read_axis(touch, ABS_Y)

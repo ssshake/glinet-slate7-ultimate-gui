@@ -20,6 +20,9 @@ def animate_until(done):
     # transition opens on that picture instead of a black frame.
     ui.paint_wait(buf, 0)
     fbutil.flash(buf)
+    # The wallpaper is already up. Build the button picture behind it so the
+    # UI can open on the finished screen instead of blank buttons.
+    ui.warm_home()
     fd = os.open(fbutil.FB_DEV, os.O_RDWR)
     tick = 1
     deadline = time.monotonic() + 20
