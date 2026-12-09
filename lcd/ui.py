@@ -48,6 +48,36 @@ CYAN = (0, 220, 255)
 YELLOW = (255, 220, 0)
 LIME = (160, 255, 0)
 ORANGE = (255, 110, 0)
+FAN_SPEEDS = (0, 20, 40, 60, 80, 100)
+
+
+def fan_pwm(percent):
+    return int(math.ceil(percent * 255 / 100.0))
+
+
+def duty_percent(pwm):
+    for percent in FAN_SPEEDS:
+        if fan_pwm(percent) == pwm:
+            return percent
+    if pwm <= 0:
+        return 0
+    return int(math.ceil(pwm * 100 / 255.0))
+
+
+# Warm at 0% through a light neutral into cold at 100%.
+FAN_STOPS = (
+    (232, 84, 16),
+    (244, 146, 28),
+    (250, 206, 140),
+    (148, 198, 232),
+    (40, 128, 220),
+    (16, 72, 196),
+)
+FAN_BG = (16, 20, 36)
+
+
+def fan_color(index):
+    return FAN_STOPS[index]
 
 
 def ioc_read(nr, size):
@@ -81,6 +111,35 @@ def fill(buf, x, y, w, h, color):
     for xx in range(x0, x1):
         offset = offs[xx] + (y0 << 1)
         buf[offset:offset + span] = blob
+
+
+def range_color(t):
+    pos = t * len(FAN_STOPS) - 0.5
+    if pos <= 0:
+        return FAN_STOPS[0]
+    last = len(FAN_STOPS) - 1
+    if pos >= last:
+        return FAN_STOPS[last]
+    index = int(pos)
+    local = pos - index
+    left = FAN_STOPS[index]
+    right = FAN_STOPS[index + 1]
+    return tuple(int(left[i] + (right[i] - left[i]) * local) for i in range(3))
+
+
+def fill_range(buf, x, y, w, h):
+    if w <= 0 or h <= 0:
+        return
+    offs = fbutil.COL_OFF
+    span = h << 1
+    for dx in range(w):
+        xx = x + dx
+        if xx < 0 or xx >= W or y < 0 or y + h > H:
+            continue
+        color = range_color(dx / float(max(1, w - 1)))
+        pair = bytes(fbutil.pack(color[0], color[1], color[2]))
+        offset = offs[xx] + (y << 1)
+        buf[offset:offset + span] = pair * h
 
 
 def text_width(text, scale=SCALE):
@@ -131,7 +190,7 @@ def center_text(buf, text, box, color, scale=None):
     ty = y + max(0, (h - block) // 2)
     for line in lines:
         tw = text_width(line, scale)
-        blit(buf, line, x + max(0, (w - tw) // 2), ty, color, scale)
+        blit(buf, line, x + (w - tw) // 2, ty, color, scale)
         ty += line_h + leading
 
 
@@ -192,63 +251,116 @@ class Screen(object):
         gap = 3
         top = 18
         height = (H - top - margin - gap) // 2
-        width = (W - margin * 2 - gap * 3) // 4
-        def cell(col, row):
-            return (
-                margin + col * (width + gap),
-                top + row * (height + gap),
-                width,
-                height,
-            )
+        bar_x = margin
+        bar_w = W - margin * 2
+        speed_w = bar_w // 6
+        extra = bar_w - speed_w * 6
+        def speed_cell(col):
+            width = speed_w + (1 if col >= 6 - extra else 0)
+            x = bar_x + col * speed_w + max(0, col - (6 - extra))
+            return (x, top, width, height)
         stock_label = "STOCK ON" if self.fan_stock else "STOCK OFF"
-        stock_color = LIME if self.fan_stock else ORANGE
+        stock_color = (52, 118, 186) if self.fan_stock else (214, 112, 36)
         wide = (W - margin * 2 - gap) // 2
         y2 = top + height + gap
-        def percent(pwm):
-            return "%d%%" % math.ceil(pwm * 100 / 255.0)
-        return (
-            ("s50", percent(50), CYAN, cell(0, 0)),
-            ("s100", percent(100), YELLOW, cell(1, 0)),
-            ("s175", percent(175), ORANGE, cell(2, 0)),
-            ("s255", percent(255), PINK, cell(3, 0)),
-            ("stock", stock_label, stock_color, (margin, y2, wide, height)),
-            ("fanback", "BACK", (120, 80, 255), (margin + wide + gap, y2, wide, height)),
-        )
+        buttons = []
+        for col, percent in enumerate(FAN_SPEEDS):
+            pwm = fan_pwm(percent)
+            buttons.append((
+                "s%d" % pwm,
+                "%d%%" % percent,
+                fan_color(col),
+                speed_cell(col),
+            ))
+        buttons.append(("stock", stock_label, stock_color, (margin, y2, wide, height)))
+        buttons.append((
+            "fanback",
+            "BACK",
+            (58, 66, 96),
+            (margin + wide + gap, y2, wide, height),
+        ))
+        return tuple(buttons)
+
+    def paint_fan(self, buf):
+        fill(buf, 0, 0, W, H, FAN_BG)
+        if self.cpu_c is None:
+            temp = "--C"
+        else:
+            temp = "%dC" % self.cpu_c
+        if self.rpm is None:
+            rpm = "RPM --"
+        else:
+            rpm = "%d RPM" % self.rpm
+        left = temp + "  " + rpm
+        percent = None
+        if not self.fan_stock:
+            percent = "%d%%" % duty_percent(self.fan_duty)
+            total = left + "  " + percent
+        else:
+            total = left
+        start = max(2, (W - text_width(total)) // 2)
+        blit(buf, left, start, 2, (214, 222, 236))
+        if percent is not None:
+            try:
+                index = FAN_SPEEDS.index(duty_percent(self.fan_duty))
+                ink = fan_color(index)
+            except ValueError:
+                ink = (214, 222, 236)
+            blit(buf, percent, start + text_width(left + "  "), 2, ink)
+        speeds = []
+        others = []
+        for name, label, color, box in self.buttons():
+            if name.startswith("s") and name[1:].isdigit():
+                speeds.append((name, label, color, box))
+            else:
+                others.append((name, label, color, box))
+        if speeds:
+            x0 = speeds[0][3][0]
+            y0 = speeds[0][3][1]
+            bar_w = speeds[-1][3][0] + speeds[-1][3][2] - x0
+            bar_h = speeds[0][3][3]
+            fill_range(buf, x0, y0, bar_w, bar_h)
+        for name, label, color, box in speeds:
+            index = FAN_SPEEDS.index(int(label[:-1]))
+            x, y, w, h = box
+            pressed = name == self.pressed
+            chosen = (not self.fan_stock and name == "s%d" % self.fan_duty)
+            if pressed:
+                fill(buf, x, y, w, h, (255, 255, 255))
+                fill(buf, x, y + 3, w, h - 6, (8, 10, 16))
+                ink = (255, 255, 255)
+            else:
+                if chosen:
+                    fill(buf, x, y, w, 2, (255, 255, 255))
+                    fill(buf, x, y + h - 2, w, 2, (255, 255, 255))
+                ink = (255, 255, 255) if index >= 4 else (32, 18, 8)
+            center_text(buf, label, box, ink, SCALE)
+        for name, label, color, box in others:
+            x, y, w, h = box
+            if name == self.pressed:
+                fill(buf, x, y, w, h, (255, 255, 255))
+                fill(buf, x + 3, y + 3, w - 6, h - 6, (8, 10, 16))
+                center_text(buf, label, box, (255, 255, 255), 1)
+            else:
+                fill(buf, x, y, w, h, color)
+                center_text(buf, label, box, (244, 246, 252), 1)
 
     def paint(self, buf):
+        if self.page == "fan":
+            self.paint_fan(buf)
+            return
         fill(buf, 0, 0, W, H, BG)
         if self.page == "confirm":
             title = "SHUT DOWN THE PI?"
             tw = text_width(title)
             blit(buf, title, max(2, (W - tw) // 2), 2, TITLE)
-        elif self.page == "fan":
-            if self.cpu_c is None:
-                temp = "--C"
-            else:
-                temp = "%dC" % self.cpu_c
-            if self.rpm is None:
-                rpm = "RPM --"
-            else:
-                rpm = "%d RPM" % self.rpm
-            title = temp + "  " + rpm
-            tw = text_width(title)
-            blit(buf, title, max(2, (W - tw) // 2), 2, TITLE)
         for name, label, color, box in self.buttons():
             x, y, w, h = box
-            chosen = (
-                self.page == "fan"
-                and not self.fan_stock
-                and name == "s%d" % self.fan_duty
-            )
             text_scale = 1 if name in ("down", "fan", "stock") else None
             if name == self.pressed:
                 fill(buf, x, y, w, h, (255, 255, 255))
                 fill(buf, x + 4, y + 4, w - 8, h - 8, (0, 0, 0))
                 center_text(buf, label, box, (255, 255, 255), text_scale)
-            elif chosen:
-                fill(buf, x, y, w, h, (255, 255, 255))
-                fill(buf, x + 3, y + 3, w - 6, h - 6, color)
-                center_text(buf, label, box, INK, text_scale)
             else:
                 fill(buf, x, y, w, h, color)
                 center_text(buf, label, box, INK, text_scale)
@@ -461,7 +573,7 @@ def set_fan_speed(screen, speed):
 
 def toggle_stock_fan(screen):
     if screen.fan_stock:
-        speed = screen.fan_duty if screen.fan_duty else 100
+        speed = screen.fan_duty if os.path.exists(FAN_PWM) else 100
         set_fan_speed(screen, speed)
         return
     subprocess.call(
@@ -499,7 +611,7 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "fanback":
         screen.page = "home"
         return
-    if name in ("s50", "s100", "s175", "s255"):
+    if name.startswith("s") and name[1:].isdigit():
         set_fan_speed(screen, int(name[1:]))
         return
     if name == "stock":
