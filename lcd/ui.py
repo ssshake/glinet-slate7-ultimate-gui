@@ -266,10 +266,16 @@ def present(fd, buf):
 
 
 def show_loading(fd, buf):
-    fill(buf, 0, 0, W, H, BG)
     label = "LOADING..."
     tw = text_width(label)
-    blit(buf, label, max(2, (W - tw) // 2), (H - 7 * SCALE) // 2, (255, 230, 0))
+    th = 7 * SCALE
+    pad = 6
+    bw = tw + pad * 2
+    bh = th + pad * 2
+    x = max(0, (W - bw) // 2)
+    y = max(0, (H - bh) // 2)
+    fill(buf, x, y, bw, bh, (20, 0, 30))
+    blit(buf, label, x + pad, y + pad, (255, 230, 0))
     present(fd, buf)
 
 
