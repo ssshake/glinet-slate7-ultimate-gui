@@ -41,6 +41,40 @@ gl_screen_alive() {
 	pidof gl_screen >/dev/null 2>&1
 }
 
+real_gl_pids() {
+	# pidof also matches /etc/init.d/gl_screen while that script is running.
+	# Only the real binary should be killed.
+	for p in $(pidof gl_screen 2>/dev/null); do
+		exe=$(readlink "/proc/$p/exe" 2>/dev/null || true)
+		case "$exe" in
+			*/gl_screen) printf '%s\n' "$p" ;;
+		esac
+	done
+}
+
+stop_gl_screen() {
+	# A plain kill is a crash: procd starts a new gl_screen. Stop the
+	# service first so it will not respawn, then kill anything the switch
+	# toast starts again when "toggle button on" goes away.
+	clear=0
+	i=0
+	while [ "$i" -lt 10 ]; do
+		/etc/init.d/gl_screen stop >/dev/null 2>&1 || true
+		for p in $(real_gl_pids); do
+			kill -9 "$p" 2>/dev/null || true
+		done
+		if [ -z "$(real_gl_pids)" ]; then
+			clear=$((clear + 1))
+			[ "$clear" -ge 2 ] && return 0
+		else
+			clear=0
+		fi
+		i=$((i + 1))
+		sleep 1
+	done
+	return 0
+}
+
 note_live_ui() {
 	if ui_running; then
 		printf '%s\n' custom > "$MODE"
@@ -239,7 +273,7 @@ acquire() {
 	note_live_ui
 	stop_custom_ui
 	if gl_screen_alive; then
-		python3 -c 'import subprocess; subprocess.Popen(["/etc/init.d/gl_screen","stop"], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)'
+		stop_gl_screen
 	fi
 	if ! wait_until_clear; then
 		rm -f "$HOLD/busy" "$SHOWING"
@@ -275,8 +309,9 @@ release() {
 case "$1" in
 	acquire) acquire ;;
 	release) release "$2" ;;
+	stop-gl) stop_gl_screen ;;
 	*)
-		echo "usage: $0 acquire | release TOKEN" >&2
+		echo "usage: $0 acquire | release TOKEN | stop-gl" >&2
 		exit 1
 		;;
 esac
