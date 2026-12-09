@@ -991,7 +991,7 @@ class Screen(object):
         self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or "", self._btn_tag, notes, toggles))
         label = clock_text()
         self.clock_shown = label
-        center_line(buf, label, self.clock_box(), (236, 242, 248), SCALE)
+        center_line(buf, label, self.clock_box(), (236, 242, 248), 3)
 
     def paint_savers(self, buf):
         self._paint_cached("savers", self._draw_home, buf, (bool(self.idle_on),))
