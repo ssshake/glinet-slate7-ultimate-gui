@@ -238,7 +238,7 @@ def _water():
             lo, hi = fbutil.pack(*color)
             buf[start + (y << 1)] = lo
             buf[start + (y << 1) + 1] = hi
-    _rock(buf, 58, H - 9, 16, 6, (92, 86, 78), (132, 124, 112))
+    _oyster(buf, 58, H - 12)
     _rock(buf, 168, H - 8, 22, 6, (78, 84, 90), (120, 128, 134))
     _rock(buf, 236, H - 10, 12, 5, (96, 78, 64), (146, 118, 96))
     return buf
@@ -261,6 +261,91 @@ def _rock(buf, cx, cy, rx, ry, shade, light):
             buf[start + 1] = hi
 
 
+OYSTER_SHELL = ((112, 102, 92), (134, 122, 108), (156, 144, 126))
+OYSTER_RIDGE = (92, 84, 76)
+OYSTER_EDGE = (50, 44, 40)
+NACRE_MID = (238, 230, 240)
+NACRE_RIM = (190, 178, 204)
+PEARL = (250, 250, 246)
+PEARL_SHADE = (198, 200, 214)
+PEARL_SHINE = (255, 255, 255)
+
+
+def _shell(fx, fy, x, y):
+    # Rough outer shell: three noisy tones with growth ridges every few pixels.
+    r = math.sqrt(fx * fx + fy * fy)
+    if int(r * 4.0) != int((r - 0.1) * 4.0):
+        return OYSTER_RIDGE
+    return OYSTER_SHELL[(x * 7 + y * 13 + (x * y) % 5) % 3]
+
+
+def _nacre(r):
+    t = min(1.0, r)
+    return tuple(int(NACRE_MID[i] + (NACRE_RIM[i] - NACRE_MID[i]) * t) for i in range(3))
+
+
+def _ruffle(fx, fy):
+    # Oyster edges are wavy, not a clean ellipse.
+    angle = math.atan2(fy, fx)
+    return 1.0 + 0.09 * math.sin(angle * 9.0) + 0.05 * math.sin(angle * 4.0 + 1.3)
+
+
+def _oyster(buf, cx, cy):
+    # Side view, hinge on the left. The bottom shell is a bowl whose pearly
+    # inside shows; the lid is tipped up around the hinge.
+    rx, ry = 15.0, 7.0
+    lid_ry = 7.5
+    hx, hy = cx - rx + 1.5, float(cy)
+    ca = math.cos(math.radians(40))
+    sa = math.sin(math.radians(40))
+    grid = {}
+    for y in range(cy - 28, cy + 9):
+        for x in range(cx - 19, cx + 20):
+            px = x + 0.5
+            py = y + 0.5
+            fx = (px - cx) / rx
+            fy = (py - cy) / ry
+            r = fx * fx + fy * fy
+            if py >= cy and r <= _ruffle(fx, fy):
+                if r < 0.45 and fy < 0.55:
+                    grid[(x, y)] = _nacre(r / 0.45)
+                else:
+                    grid[(x, y)] = _shell(fx, fy, x, y)
+            lx = px - hx
+            ly = py - hy
+            qx = lx * ca - ly * sa
+            qy = lx * sa + ly * ca
+            gx = (qx - rx) / rx
+            gy = qy / lid_ry
+            if qy <= 0 and gx * gx + gy * gy <= _ruffle(gx, gy):
+                if qy > -2.2:
+                    grid[(x, y)] = _nacre(0.5 + 0.5 * abs(gx))
+                else:
+                    grid[(x, y)] = _shell(gx, gy, x, y)
+    pearl_x, pearl_y, pearl_r = cx + 2.0, cy - 1.0, 2.9
+    for y in range(int(pearl_y - 4), int(pearl_y + 5)):
+        for x in range(int(pearl_x - 4), int(pearl_x + 5)):
+            dx = x + 0.5 - pearl_x
+            dy = y + 0.5 - pearl_y
+            if dx * dx + dy * dy <= pearl_r * pearl_r:
+                grid[(x, y)] = PEARL_SHADE if dx + dy > 1.2 else PEARL
+    shine_x, shine_y = int(pearl_x - 1.2), int(pearl_y - 1.2)
+    grid[(shine_x, shine_y)] = PEARL_SHINE
+    pearl = (PEARL, PEARL_SHADE, PEARL_SHINE)
+    offs = fbutil.COL_OFF
+    for (x, y), color in grid.items():
+        if not (0 <= x < W and 0 <= y < H):
+            continue
+        if color not in pearl and any(
+            (x + ox, y + oy) not in grid for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+        ):
+            color = OYSTER_EDGE
+        lo, hi = fbutil.pack(*color)
+        start = offs[x] + (y << 1)
+        buf[start] = lo
+        buf[start + 1] = hi
+
+
 BASE = _water()
 
 def _weed_ink(color):
@@ -278,7 +363,7 @@ WEED = tuple(
     (x0, height, phase, color) + _weed_ink(color)
     for x0, height, phase, color in (
         (24, 34, 0.4, (18, 130, 52)),
-        (46, 26, 1.7, (28, 150, 64)),
+        (92, 26, 1.7, (28, 150, 64)),
         (118, 30, 2.4, (16, 118, 58)),
         (206, 36, 0.8, (22, 142, 48)),
         (252, 24, 2.0, (30, 160, 70)),
@@ -286,19 +371,22 @@ WEED = tuple(
 )
 
 
-def _swimmer(sprites, x, y, speed, bob):
+TOP = 1.0
+
+def _swimmer(sprites, speed, bob):
     fish = {
         "right": sprites[0],
         "left": sprites[1],
-        "x": float(x),
-        "y": float(y),
-        "home": float(y),
-        "speed": speed,
+        "x": 0.0,
+        "y": 0.0,
+        "depth": 0.0,
+        "target": 0.0,
+        "climb": 0.0,
+        "rest": 0,
+        "speed": speed * random.choice((-1, 1)),
         "bob": bob,
         "phase": random.random() * 6.28,
         "width": len(sprites[0][0]),
-        "wander": 0.0,
-        "drift": random.choice((-0.035, 0.035)),
     }
     bottom = 1
     for col in sprites[0][0]:
@@ -308,17 +396,58 @@ def _swimmer(sprites, x, y, speed, bob):
     return fish
 
 
-# Each fish keeps its own depth so they pass instead of stacking.
+def _floor(fish):
+    return float(H - 8 - fish["height"])
+
+
+def _crowded(a, ax, ay, b, bx, by, pad_x, pad_y):
+    return (
+        ax < bx + b["width"] + pad_x and bx < ax + a["width"] + pad_x
+        and ay < by + b["height"] + pad_y and by < ay + a["height"] + pad_y
+    )
+
+
+def _pick_depth(fish):
+    # A slow climb or dive to somewhere new, then a pause before the next.
+    fish["target"] = random.uniform(TOP, _floor(fish))
+    fish["climb"] = random.uniform(0.04, 0.1)
+    fish["rest"] = random.randint(24, 120)
+
+
+def _scatter(fishes):
+    # Biggest first while there is still room. Spacing relaxes if the tank is tight.
+    placed = []
+    for fish in sorted(fishes, key=lambda f: -f["width"] * f["height"]):
+        spot = None
+        for pad in (6, 3, 0):
+            for _ in range(300):
+                x = random.uniform(2.0, W - fish["width"] - 2.0)
+                y = random.uniform(TOP, _floor(fish))
+                pad_y = pad + fish["bob"]
+                if not any(_crowded(fish, x, y, o, o["x"], o["depth"], pad, pad_y + o["bob"]) for o in placed):
+                    spot = (x, y)
+                    break
+            if spot:
+                break
+        if spot is None:
+            spot = (random.uniform(2.0, W - fish["width"] - 2.0), random.uniform(TOP, _floor(fish)))
+        fish["x"], fish["depth"] = spot
+        fish["y"] = fish["depth"]
+        _pick_depth(fish)
+        placed.append(fish)
+
+
 SWIMMERS = (
-    _swimmer(MINNOWS, 16, 6, 1.4, 2.0),
-    _swimmer(MINNOWS, 150, 32, -1.15, 1.8),
-    _swimmer(MINNOWS, 80, 58, 1.2, 1.6),
-    _swimmer(ANGELS, 190, 12, -0.55, 1.6),
-    _swimmer(PINKS, 60, 4, 0.95, 2.4),
-    _swimmer(CLOWNS, 18, 24, 0.8, 2.6),
-    _swimmer(BLUES, 145, 37, -0.65, 2.2),
-    _swimmer(YELLOWS, 78, 46, 0.5, 2.0),
+    _swimmer(MINNOWS, 1.4, 2.0),
+    _swimmer(MINNOWS, 1.15, 1.8),
+    _swimmer(MINNOWS, 1.2, 1.6),
+    _swimmer(ANGELS, 0.55, 1.6),
+    _swimmer(PINKS, 0.95, 2.4),
+    _swimmer(CLOWNS, 0.8, 2.6),
+    _swimmer(BLUES, 0.65, 2.2),
+    _swimmer(YELLOWS, 0.5, 2.0),
 )
+_scatter(SWIMMERS)
 
 BUBBLES = [
     {"x": random.randrange(8, W - 8), "y": random.randrange(0, H), "r": 1 + (i % 3), "v": 0.35 + (i % 4) * 0.12}
@@ -446,19 +575,21 @@ def advance():
         if turn:
             fish["speed"] = -fish["speed"]
             _pick_goal(fish)
-        fish["wander"] += fish["drift"]
-        if fish["wander"] > 6 or fish["wander"] < -6:
-            fish["drift"] = -fish["drift"]
-        top = 1.0
-        bottom = float(H - 8 - fish["height"])
-        base = fish["home"] + fish["wander"]
-        if base < top:
-            base = top
-        elif base > bottom:
-            base = bottom
-        fish["y"] = base + math.sin(fish["phase"]) * fish["bob"]
-        if fish["y"] < top:
-            fish["y"] = top
+        gap = fish["target"] - fish["depth"]
+        if abs(gap) < 0.5:
+            if fish["rest"] > 0:
+                fish["rest"] -= 1
+            else:
+                _pick_depth(fish)
+        else:
+            # Ease into the new depth instead of stopping dead.
+            move = gap * 0.04
+            limit = fish["climb"]
+            fish["depth"] += limit if move > limit else -limit if move < -limit else move
+        bottom = _floor(fish)
+        fish["y"] = fish["depth"] + math.sin(fish["phase"]) * fish["bob"]
+        if fish["y"] < TOP:
+            fish["y"] = TOP
         elif fish["y"] > bottom:
             fish["y"] = bottom
     for bubble in BUBBLES:
