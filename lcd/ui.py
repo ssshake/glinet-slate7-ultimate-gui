@@ -775,9 +775,10 @@ class Screen(object):
         buttons = []
         for slot in range(4):
             spec = self.custom.get(slot)
-            if not spec:
-                continue
-            buttons.append(("c%d" % slot, self.custom_label(slot, spec), (70, 74, 84), self._cell(slot, 0)))
+            if spec:
+                buttons.append(("c%d" % slot, self.custom_label(slot, spec), (70, 74, 84), self._cell(slot, 0)))
+            else:
+                buttons.append(("e%d" % slot, "", (70, 74, 84), self._cell(slot, 0)))
         buttons.append(("fan", "FAN", (70, 74, 84), self._cell(0, 1)))
         buttons.append(("savers", "SCREEN SAVERS", (70, 74, 84), self._cell(3, 1)))
         return tuple(buttons)
