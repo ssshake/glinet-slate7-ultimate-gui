@@ -8,6 +8,8 @@ Best of all both UIs can co-exist thanks to using the physical toggle switch to 
 
 ![Home screen](docs/screenshots/home.png)
 
+## Screens
+
 ### Home
 
 The top row shows WAN throughput, CPU load, memory, CPU temperature and the number of connected clients. The clock sits in the middle. The backdrop is the wallpaper you set for the stock screen in the GL.iNet admin panel.
@@ -47,6 +49,23 @@ A script button can ask before it runs. On a toggle, the question names the stat
 
 Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or off. A touch ends any screen saver.
 
+## Marquee: free digital signage!
+
+![Marquee](docs/screenshots/saver-marquee.gif)
+
+I spend a lot of time behind a booth or table at events and expos, demoing my products, and this travel router is sitting on the table with me anyway. So I turned its screen into a scrolling marquee: free signage for my name, a website, a product or whatever I want people walking past to see.
+
+You write the message on the LuCI page, in **Services → DaGGaNet**:
+
+- Build the text from segments, each with its own color (16 to choose from) and an optional blink. Drag segments to reorder them.
+- A live preview shows how the message will look before it goes on the screen.
+- A grid of symbols (☺ ♫ ▲ ► ● ♦ and more) can be copied into any segment, and each one has its own hand-drawn bitmap on the LCD.
+- **Play** puts it on the screen right away, and **Stop** takes it off. The message can be up to 1000 characters.
+
+![Marquee editor in LuCI](docs/screenshots/marquee.jpg)
+
+Add **Text marquee** to the idle screen saver, and the sign comes back on its own whenever nobody has touched the screen for a few minutes. A tap gets you back to the router UI, and you can also start it from the screen saver menu on the router.
+
 ## Screen savers
 
 |                                                                                                                                                |                                                                                                             |
@@ -58,6 +77,16 @@ Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or
 | ![Fish](docs/screenshots/saver-fish.gif) **Fish**: an aquarium with roaming fish, swaying weed, bubbles and clams.                             |                                                                                                             |
 
 The idle screen saver starts after a set number of quiet minutes. It can show one screen saver or rotate through a list.
+
+## Side switch
+
+The [setup script](#install) remaps the router's physical side switch for you. It installs a switch hook named `Custom_LCD_UI` and selects it as the switch function, so there is nothing to set by hand. Switch left (on) shows this UI and right (off) shows the stock GL.iNet screen.
+
+You can also set or change this in the GL.iNet admin panel under **System → Toggle Button Settings**. Pick **Custom_LCD_UI** under Toggle Button Function and press **Apply**. The option appears once the setup script has run. If the switch was ever given another function, choosing it here brings the screen swap back.
+
+![GL.iNet Toggle Button Settings with Custom_LCD_UI selected](docs/screenshots/toggle-switch-settings.jpg)
+
+The setup script also stops `gl_screen` from starting by itself at boot, and the switch hook starts whichever screen matches the switch position. If you give the switch a different function, run `/etc/init.d/gl_screen enable` so the stock screen still comes up after a reboot.
 
 ## Web UI
 
