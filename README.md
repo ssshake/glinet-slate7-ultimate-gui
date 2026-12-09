@@ -1,10 +1,13 @@
-# DaGGaNet LCD
+# GL-iNet Slate 7 - Ultimate Custom GUI (aka DaGGaNet)
 
-A custom touch screen for the 76x284 LCD bar on the GL.iNet Slate 7 travel router. It replaces the stock `gl_screen` with live router stats, a fan control, a connected clients list, a ping test, a scriptable button and a set of screen savers. A LuCI page in the router's web admin configures all of it.
+A custom touch screen UI for the 76x284 LCD bar on the GL.iNet Slate 7 travel router. It suppliments the stock `gl_screen` with live router stats, a fan control, a connected clients list, a ping test, a scriptable button, a set of screen savers and a scrolling marquee!
+
+A LuCI page in the router's web admin configures all of it.
+
+Best of all both UIs can co-exist thanks to using the physical toggle switch to seamlessly cycle between them. The router's side switch picks the screen. Left shows this UI, right shows the stock GL.iNet screen.
 
 ![Home screen](docs/screenshots/home.png)
 
-The router's side switch picks the screen. Left shows this UI, right shows the stock GL.iNet screen.
 
 ## Screens
 
