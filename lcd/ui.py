@@ -746,14 +746,15 @@ class Screen(object):
 
     def buttons(self):
         if self.page == "confirm":
-            margin = 10
-            top = 28
-            gap = 16
-            height = H - top - margin
-            width = (W - margin * 2 - gap) // 2
+            side = 6
+            bottom = 4
+            top = 22
+            gap = 12
+            height = H - top - bottom
+            width = (W - side * 2 - gap) // 2
             return (
-                ("yes", "YES", LIME, (margin, top, width, height)),
-                ("no", "NO", ORANGE, (margin + width + gap, top, W - margin - (margin + width + gap), height)),
+                ("yes", "YES", LIME, (side, top, width, height)),
+                ("no", "NO", ORANGE, (side + width + gap, top, W - side - (side + width + gap), height)),
             )
         if self.page == "fan":
             return self.fan_buttons()
@@ -911,13 +912,13 @@ class Screen(object):
                 continue
             x, y, w, h = box
             if name == self.pressed:
-                fill_alpha(buf, x, y, w, h, (8, 10, 16), 190, 14)
+                fill_alpha(buf, x, y, w, h, (8, 10, 16), 190, 6)
                 ink = (255, 255, 255)
             elif name == "yes":
-                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26), 150, 14)
+                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26), 150, 6)
                 ink = (255, 236, 232)
             else:
-                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150, 14)
+                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150, 6)
                 ink = (220, 224, 232)
             center_text(buf, label, box, ink, SCALE)
 
