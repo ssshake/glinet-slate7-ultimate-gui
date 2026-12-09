@@ -141,13 +141,28 @@ def _blend(buf, x, y, color, alpha):
     buf[offset + 1] = pair[1]
 
 
-def fill_alpha(buf, x, y, w, h, color, alpha):
+def _in_round(x, y, w, h, xx, yy, radius):
+    left = x + radius
+    right = x + w - 1 - radius
+    top = y + radius
+    bottom = y + h - 1 - radius
+    ix = left if xx < left else right if xx > right else xx
+    iy = top if yy < top else bottom if yy > bottom else yy
+    dx = xx - ix
+    dy = yy - iy
+    return dx * dx + dy * dy <= radius * radius
+
+
+def fill_alpha(buf, x, y, w, h, color, alpha, radius=0):
     x0 = max(0, x)
     y0 = max(0, y)
     x1 = min(W, x + w)
     y1 = min(H, y + h)
+    r = 0 if radius <= 0 else min(radius, w // 2, h // 2)
     for xx in range(x0, x1):
         for yy in range(y0, y1):
+            if r and not _in_round(x, y, w, h, xx, yy, r):
+                continue
             _blend(buf, xx, yy, color, alpha)
 
 
@@ -180,15 +195,16 @@ def fill_round(buf, x, y, w, h, color, alpha, radius):
                 _blend(buf, xx, yy, color, alpha)
 
 
-def fill_vgrad(buf, x, y, w, h, top, bottom, alpha=255):
+def fill_vgrad(buf, x, y, w, h, top, bottom, alpha=255, radius=0):
     if w <= 0 or h <= 0:
         return
     last = max(1, h - 1)
+    r = 0 if radius <= 0 else min(radius, w // 2, h // 2)
     for row in range(h):
         t = row / float(last)
         color = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3))
         yy = y + row
-        if alpha >= 255:
+        if alpha >= 255 and r <= 0:
             fill(buf, x, yy, w, 1, color)
             continue
         x0 = max(0, x)
@@ -196,7 +212,12 @@ def fill_vgrad(buf, x, y, w, h, top, bottom, alpha=255):
         if yy < 0 or yy >= H:
             continue
         for xx in range(x0, x1):
-            _blend(buf, xx, yy, color, alpha)
+            if r and not _in_round(x, y, w, h, xx, yy, r):
+                continue
+            if alpha >= 255:
+                fill(buf, xx, yy, 1, 1, color)
+            else:
+                _blend(buf, xx, yy, color, alpha)
 
 
 def fill_range(buf, x, y, w, h):
@@ -714,14 +735,14 @@ class Screen(object):
 
     def buttons(self):
         if self.page == "confirm":
-            margin = 0
-            top = 18
-            gap = 1
+            margin = 10
+            top = 28
+            gap = 16
             height = H - top - margin
             width = (W - margin * 2 - gap) // 2
             return (
                 ("yes", "YES", LIME, (margin, top, width, height)),
-                ("no", "NO", ORANGE, (margin + width + gap, top, width, height)),
+                ("no", "NO", ORANGE, (margin + width + gap, top, W - margin - (margin + width + gap), height)),
             )
         if self.page == "fan":
             return self.fan_buttons()
@@ -879,13 +900,13 @@ class Screen(object):
                 continue
             x, y, w, h = box
             if name == self.pressed:
-                fill_alpha(buf, x, y, w, h, (8, 10, 16), 190)
+                fill_alpha(buf, x, y, w, h, (8, 10, 16), 190, 14)
                 ink = (255, 255, 255)
             elif name == "yes":
-                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26), 150)
+                fill_vgrad(buf, x, y, w, h, (186, 52, 46), (112, 22, 26), 150, 14)
                 ink = (255, 236, 232)
             else:
-                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150)
+                fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150, 14)
                 ink = (220, 224, 232)
             center_text(buf, label, box, ink, SCALE)
 
