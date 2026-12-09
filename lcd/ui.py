@@ -845,7 +845,6 @@ class Screen(object):
             ("fire", "FIRE", ORANGE, self._cell(2, 0)),
             ("saversprev", "PREV", (58, 66, 96), self._cell(3, 0)),
             ("tunnel", "TUNNEL", (120, 80, 255), self._cell(0, 1)),
-            ("saversback", "BACK", (58, 66, 96), self._cell(3, 1)),
         )
 
     def fan_buttons(self):
