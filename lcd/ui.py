@@ -151,6 +151,35 @@ def fill_alpha(buf, x, y, w, h, color, alpha):
             _blend(buf, xx, yy, color, alpha)
 
 
+def fill_round(buf, x, y, w, h, color, alpha, radius):
+    r = max(0, min(radius, w // 2, h // 2))
+    x0 = max(0, x)
+    y0 = max(0, y)
+    x1 = min(W, x + w)
+    y1 = min(H, y + h)
+    if x0 >= x1 or y0 >= y1:
+        return
+    if r <= 0 or alpha >= 255:
+        if alpha >= 255:
+            fill(buf, x, y, w, h, color)
+        else:
+            fill_alpha(buf, x, y, w, h, color, alpha)
+        return
+    left = x + r
+    right = x + w - 1 - r
+    top = y + r
+    bottom = y + h - 1 - r
+    limit = r * r
+    for xx in range(x0, x1):
+        ix = left if xx < left else right if xx > right else xx
+        for yy in range(y0, y1):
+            iy = top if yy < top else bottom if yy > bottom else yy
+            dx = xx - ix
+            dy = yy - iy
+            if dx * dx + dy * dy <= limit:
+                _blend(buf, xx, yy, color, alpha)
+
+
 def fill_vgrad(buf, x, y, w, h, top, bottom, alpha=255):
     if w <= 0 or h <= 0:
         return
@@ -698,14 +727,18 @@ class Screen(object):
             return self.fan_buttons()
         margin = 0
         gap = 1
-        cell_w = (W - margin * 2 - gap * 3) // 4
-        cell_h = (H - margin * 2 - gap) // 2
+        span_w = W - margin * 2 - gap * 3
+        span_h = H - margin * 2 - gap
+        cell_w = span_w // 4
+        cell_h = span_h // 2
+        extra_w = span_w - cell_w * 4
+        extra_h = span_h - cell_h * 2
         def cell(col, row):
             return (
                 margin + col * (cell_w + gap),
                 margin + row * (cell_h + gap),
-                cell_w,
-                cell_h,
+                cell_w + (extra_w if col == 3 else 0),
+                cell_h + (extra_h if row == 1 else 0),
             )
         label = self.status if self.status else "SHUTDOWN PI"
         idle_label = "SCREEN SAVER ON" if self.idle_on else "SCREEN SAVER OFF"
@@ -958,17 +991,22 @@ def play_wait(fd, seconds=1.4):
             continue
 
 
-def show_loading(fd, buf):
+def stamp_loading(buf):
     label = "LOADING..."
     tw = text_width(label)
     th = 7 * SCALE
-    pad = 6
+    pad = 8
     bw = tw + pad * 2
     bh = th + pad * 2
     x = max(0, (W - bw) // 2)
     y = max(0, (H - bh) // 2)
-    fill(buf, x, y, bw, bh, (20, 0, 30))
-    blit(buf, label, x + pad, y + pad, (255, 230, 0))
+    fill_round(buf, x, y, bw, bh, (8, 10, 16), 150, 8)
+    blit(buf, label, x + pad, y + pad, (236, 242, 248))
+    return x, y, bw, bh
+
+
+def show_loading(fd, buf):
+    stamp_loading(buf)
     present(fd, buf)
 
 

@@ -111,11 +111,6 @@ sys.path.insert(0, os.path.join(sys.argv[1], "demos"))
 import fbutil
 import ui
 
-LABEL = "LOADING..."
-BAND = (20, 0, 30)
-INK = (255, 230, 0)
-
-
 def running(cmd):
     try:
         return subprocess.call(
@@ -138,20 +133,20 @@ def still_up():
 
 
 def paint(fd):
-    scale = 2
-    tw = ui.text_width(LABEL, scale)
-    th = 7 * scale
-    pad = 6
-    bw = tw + pad * 2
-    bh = th + pad * 2
-    x = max(0, (ui.W - bw) // 2)
-    y = max(0, (ui.H - bh) // 2)
-    buf = bytearray(fbutil.FB_BYTES)
-    ui.fill(buf, x, y, bw, bh, BAND)
-    ui.blit(buf, LABEL, x + pad, y + pad, INK, scale)
+    os.lseek(fd, 0, os.SEEK_SET)
+    raw = b""
+    while len(raw) < fbutil.FB_BYTES:
+        chunk = os.read(fd, fbutil.FB_BYTES - len(raw))
+        if not chunk:
+            break
+        raw += chunk
+    if len(raw) != fbutil.FB_BYTES:
+        return
+    buf = bytearray(raw)
+    x, y, bw, bh = ui.stamp_loading(buf)
     span = bh << 1
     x1 = min(ui.W, x + bw)
-    for xx in range(x, x1):
+    for xx in range(max(0, x), x1):
         off = fbutil.COL_OFF[xx] + (y << 1)
         os.lseek(fd, off, os.SEEK_SET)
         os.write(fd, buf[off:off + span])
