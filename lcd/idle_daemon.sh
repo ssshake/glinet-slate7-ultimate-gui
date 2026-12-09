@@ -80,7 +80,7 @@ load_conf() {
 	minutes=$(conf_get minutes 1)
 	mode=$(conf_get mode single)
 	show=$(conf_get show text)
-	cycle=$(conf_get cycle "text,starfield,matrix,plasma,life,fish,mystify,party,comet")
+	cycle=$(conf_get cycle "text,starfield,matrix,plasma,life,fish,mystify,party,comet,castaway")
 	[ "$show" = marquee ] && show=text
 	[ "$show" = fire ] && show=life
 	[ "$show" = tunnel ] && show=fish
@@ -99,7 +99,7 @@ load_conf() {
 
 valid_show() {
 	case "$1" in
-		text|starfield|matrix|plasma|life|fish|mystify|party|comet) return 0 ;;
+		text|starfield|matrix|plasma|life|fish|mystify|party|comet|castaway) return 0 ;;
 		*) return 1 ;;
 	esac
 }
@@ -139,6 +139,7 @@ show_busy() {
 	pgrep -f '/root/dagganet/lcd/demos/mystify[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/party[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/comet[.]py' >/dev/null && return 0
+	pgrep -f '/root/dagganet/lcd/demos/castaway[.]py' >/dev/null && return 0
 	return 1
 }
 
@@ -165,7 +166,7 @@ run_blocking() {
 begin_show() {
 	case "$1" in
 		text) "$DIR/text_marquee.sh" --idle & ;;
-		starfield|matrix|plasma|life|fish|mystify|party|comet)
+		starfield|matrix|plasma|life|fish|mystify|party|comet|castaway)
 			python3 "$DIR/demos/$1.py" --idle & ;;
 		*) return 1 ;;
 	esac

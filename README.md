@@ -74,7 +74,7 @@ Add **Text marquee** to the idle screen saver, and the sign comes back on its ow
 | ![Starfield](docs/screenshots/saver-starfield.gif) **Starfield**: the Windows 95 classic.                                                      | ![Plasma](docs/screenshots/saver-plasma.gif) **Plasma**: shifting color waves.                              |
 | ![Mystify](docs/screenshots/saver-mystify.gif) **Mystify**: bouncing polygons with trails.                                                     | ![Party](docs/screenshots/saver-party.gif) **Party**: a rainbow light bar.                                  |
 | ![Comet](docs/screenshots/saver-comet.gif) **Comet**: an LED strip with a running head and a cyan tail.                                        | ![Life](docs/screenshots/saver-life.gif) **Life**: Conway's Game of Life, with cells that cool as they age. |
-| ![Fish](docs/screenshots/saver-fish.gif) **Fish**: an aquarium with roaming fish, swaying weed, bubbles and clams.                             |                                                                                                             |
+| ![Fish](docs/screenshots/saver-fish.gif) **Fish**: an aquarium with roaming fish, swaying weed, bubbles and clams.                             | ![Castaway](docs/screenshots/saver-castaway.gif) **Castaway**: a tribute to Johnny Castaway. He fishes, naps, waves at passing ships and sleeps under the stars as the day turns to night. |
 
 The idle screen saver starts after a set number of quiet minutes. It can show one screen saver or rotate through a list.
 

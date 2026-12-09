@@ -15,7 +15,8 @@ var DEMOS = [
 	{ id: 'fish', label: 'Fish' },
 	{ id: 'mystify', label: 'Mystify' },
 	{ id: 'party', label: 'Party' },
-	{ id: 'comet', label: 'Comet' }
+	{ id: 'comet', label: 'Comet' },
+	{ id: 'castaway', label: 'Castaway' }
 ];
 var SHOWS = [
 	{ id: 'text', label: 'Text marquee' }
@@ -83,7 +84,7 @@ return view.extend({
 				'if [ -f /etc/dagganet-idle.conf ]; then cat /etc/dagganet-idle.conf; fi; ' +
 				'echo __DEMO__; ' +
 				'found=none; ' +
-				'for id in starfield matrix plasma life fish mystify party comet; do ' +
+				'for id in starfield matrix plasma life fish mystify party comet castaway; do ' +
 				'if pgrep -f "/root/dagganet/lcd/demos/${id}[.]py" >/dev/null; then found=$id; break; fi; ' +
 				'done; echo "$found"'
 			]).catch(function() { return { stdout: '0\n__DEMO__\nnone' }; }),
@@ -308,7 +309,7 @@ return view.extend({
 		var singleShow = idle.conf.show || 'text';
 		var picked = {};
 		if (cycleMode) {
-			String(idle.conf.cycle || 'text,starfield,matrix,plasma,life,fish,mystify,party,comet').split(',').forEach(function(id) {
+			String(idle.conf.cycle || 'text,starfield,matrix,plasma,life,fish,mystify,party,comet,castaway').split(',').forEach(function(id) {
 				picked[id] = true;
 			});
 		} else {

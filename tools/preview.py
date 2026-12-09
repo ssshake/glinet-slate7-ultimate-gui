@@ -43,7 +43,7 @@ W = ui.W
 H = ui.H
 SHOTS = os.path.join(ROOT, "tools", "screenshots")
 DEMOS = os.path.join(ROOT, "lcd", "demos")
-LAUNCHERS = ("marquee", "matrix", "starfield", "plasma", "mystify", "party", "comet", "life", "fish")
+LAUNCHERS = ("marquee", "matrix", "starfield", "plasma", "mystify", "party", "comet", "life", "fish", "castaway")
 SAVERS = ("marquee",) + tuple(sorted(
     os.path.splitext(os.path.basename(path))[0]
     for path in glob.glob(os.path.join(DEMOS, "*.py"))

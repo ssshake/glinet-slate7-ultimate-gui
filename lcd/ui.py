@@ -921,6 +921,7 @@ class Screen(object):
             ("life", "LIFE", (72, 196, 64), self._cell(2, 0)),
             ("saversprev", "PREV", (58, 66, 96), self._cell(3, 0)),
             ("fish", "FISH", (40, 140, 220), self._cell(0, 1)),
+            ("castaway", "CASTAWAY", (40, 140, 220), self._cell(1, 1)),
         )
 
     def fan_buttons(self):
@@ -1008,7 +1009,7 @@ class Screen(object):
                 center_line(buf, label, box, (244, 246, 252), SCALE)
 
     def _draw_home(self, buf, only=None, alpha=150):
-        launchers = ("marquee", "matrix", "starfield", "plasma", "mystify", "party", "comet", "life", "fish", "clients")
+        launchers = ("marquee", "matrix", "starfield", "plasma", "mystify", "party", "comet", "life", "fish", "castaway", "clients")
         for name, label, _color, box in self.buttons():
             if only is not None and name != only:
                 continue
@@ -1041,7 +1042,7 @@ class Screen(object):
             else:
                 fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), alpha)
                 ink = (220, 224, 232)
-            text_scale = 1 if name in ("fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "life", "fish", "clients", "clientsback", "clientprev", "clientnext") or self._custom_slot(name) is not None else None
+            text_scale = 1 if name in ("fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "life", "fish", "castaway", "clients", "clientsback", "clientprev", "clientnext") or self._custom_slot(name) is not None else None
             center_text(buf, label, box, ink, text_scale)
 
     def _custom_slot(self, name):
@@ -2109,6 +2110,7 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
         "comet": [sys.executable, os.path.join(HERE, "demos", "comet.py")],
         "life": [sys.executable, os.path.join(HERE, "demos", "life.py")],
         "fish": [sys.executable, os.path.join(HERE, "demos", "fish.py")],
+        "castaway": [sys.executable, os.path.join(HERE, "demos", "castaway.py")],
     }
     if name == "idle":
         toggle_idle(screen)

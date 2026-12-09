@@ -56,6 +56,8 @@ SAVER_FRAMES = {
     "comet": 16,
     "life": 2,
     "fish": 240,
+    # Fishing while a ship passes, just before a bite and a catch.
+    "castaway": 3440,
 }
 
 # GIFs are smaller than the stills so the README stays light.
@@ -64,6 +66,7 @@ GIF_MS = 50
 GIF_SECONDS = {
     "life": 6,
     "fish": 6,
+    "castaway": 7,
 }
 
 
