@@ -50,14 +50,16 @@ printf '%s\n' "$err"
 printf '%s\n' "$err" >> "$LOG"
 echo "status=$status" >> "$LOG"
 
-case "$err" in
-*[Pp]ermission*denied*|*refused*|*timed*out*|*No*route*|*unreachable*|*Could*not*resolve*|*not*found*|*password*required*|*Bad*|*Usage*)
-	exit 1
+# poweroff closes the SSH session. The client then exits 255, or 124/143
+# when timeout has to end the hung client. The Pi is already going down.
+case "$status" in
+0|124|143|255)
+	case "$err" in
+	*[Pp]ermission*denied*|*[Cc]onnection*refused*|*No*route*|*unreachable*|*Could*not*resolve*|*password*required*|*not*found*)
+		exit 1
+		;;
+	esac
+	exit 0
 	;;
 esac
-
-# poweroff often drops the SSH session, which comes back as 255.
-if [ "$status" -eq 0 ] || [ "$status" -eq 255 ]; then
-	exit 0
-fi
 exit "$status"

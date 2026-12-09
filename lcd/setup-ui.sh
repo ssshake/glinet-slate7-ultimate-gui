@@ -9,7 +9,7 @@
 
 DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 UI=/root/dagganet/lcd/ui.py
-HOOK=/etc/gl-switch.d/screen.sh
+HOOK=/etc/gl-switch.d/Custom_LCD_UI.sh
 
 if [ ! -f "$UI" ]; then
 	echo "Copy this repo to /root/dagganet first. Missing $UI" >&2
@@ -33,8 +33,9 @@ if [ ! -x /etc/init.d/gl_screen ]; then
 	exit 1
 fi
 
-cp "$DIR/gl-switch.d/screen.sh" "$HOOK"
+cp "$DIR/gl-switch.d/Custom_LCD_UI.sh" "$HOOK"
 chmod 755 "$HOOK"
+rm -f /etc/gl-switch.d/screen.sh "/etc/gl-switch.d/Custom LCD UI.sh"
 
 if [ ! -f /etc/config/switch-button ]; then
 	touch /etc/config/switch-button
@@ -42,7 +43,7 @@ fi
 if ! uci -q get switch-button.@main[0] >/dev/null; then
 	uci add switch-button main >/dev/null
 fi
-uci set switch-button.@main[0].func='screen'
+uci set switch-button.@main[0].func='Custom_LCD_UI'
 uci commit switch-button
 
 /etc/init.d/gl_screen disable

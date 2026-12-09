@@ -224,7 +224,7 @@ def main():
     signal.signal(signal.SIGTERM, handle)
     if not SWITCH:
         fbutil.gl_screen("stop")
-        fbutil.prime_left_column()
+    fbutil.prime_left_column()
     screen = Screen()
     buf = bytearray(fbutil.FB_BYTES)
     fd = os.open(fbutil.FB_DEV, os.O_RDWR)

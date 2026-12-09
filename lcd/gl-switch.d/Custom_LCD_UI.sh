@@ -1,6 +1,8 @@
 #!/bin/sh
 # Side switch. "on" is the event screen. "off" is the stock gl_screen.
-# Installed to /etc/gl-switch.d/screen.sh by lcd/setup-ui.sh.
+# The filename is the label in Toggle Button Settings. Spaces break the
+# switch launcher, so the menu text stays Custom_LCD_UI.
+# Installed to /etc/gl-switch.d/Custom_LCD_UI.sh by lcd/setup-ui.sh.
 
 UI=/root/dagganet/lcd/ui.py
 HANDOFF=/root/dagganet/lcd/handoff.py
@@ -22,6 +24,9 @@ stop_ui() {
 		rm -f "$PID"
 	fi
 	for p in $(pgrep -f '/root/dagganet/lcd/ui[.]py' || true); do
+		kill "$p" 2>/dev/null || true
+	done
+	for p in $(pgrep -f '/root/dagganet/lcd/handoff[.]py' || true); do
 		kill "$p" 2>/dev/null || true
 	done
 }
