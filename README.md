@@ -197,6 +197,15 @@ The UI and the screen savers run on Windows, macOS or Linux with Python 3 and tk
 
 ![desktop preview](docs/screenshots/desktop-preview.jpg)
 
+The preview has nothing to install from pip. tkinter is part of Python, but some systems leave it out:
+
+- **Windows and macOS:** the installers from [python.org](https://www.python.org/downloads/) include it.
+- **Homebrew Python on macOS:** `brew install python-tk`
+- **Debian and Ubuntu:** `sudo apt install python3-tk`
+- **Fedora:** `sudo dnf install python3-tkinter`
+
+To check, run `python -m tkinter`. A small window should open.
+
 ```sh
 python tools/preview.py
 python tools/preview.py --page debug --scale 4
@@ -214,6 +223,7 @@ The preview reads JPEG wallpapers with `djpeg` or `ffmpeg` when one is on the PA
 The screenshots in this README come from `tools/readme_shots.py`, which needs [Pillow](https://pypi.org/project/pillow/):
 
 ```sh
+pip install -r tools/requirements.txt
 python tools/readme_shots.py
 python tools/readme_shots.py --wallpaper some-other.jpg --zoom 4
 ```

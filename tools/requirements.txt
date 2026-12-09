@@ -1,0 +1,3 @@
+# Only tools/readme_shots.py needs this. tools/preview.py uses the standard
+# library plus tkinter, which comes with Python rather than pip.
+Pillow
