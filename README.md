@@ -129,7 +129,7 @@ Put a shell script in `custom-scripts/` and pick it for the button on the LuCI p
 
 `custom-scripts/example.sh` is a template. `custom-scripts/shutdown.sh` powers off the router.
 
-`custom-scripts/shutdown-pi.sh` shuts down a Raspberry Pi over SSH, using `pi/shutdown.sh`. It expects the Pi at `10.0.4.2` with user `pi`; change both in `pi/shutdown.sh`. The Pi must accept the router's SSH key and allow `sudo` without a password.
+`custom-scripts/shutdown-pi.sh` shuts down a Raspberry Pi over SSH. It expects the Pi at `10.0.4.2` with user `pi`; change `PI_HOST` and `PI_USER` at the top of the script. The Pi must accept the router's SSH key and allow `sudo` without a password.
 
 ## Files on the router
 
@@ -188,6 +188,5 @@ The script:
 | `lcd/gl-switch.d/` | Side switch hook |
 | `fan/` | Fan override and its boot service |
 | `luci/` | The LuCI page |
-| `custom-scripts/` | Scripts for the script button |
-| `pi/` | Raspberry Pi shutdown over SSH |
+| `custom-scripts/` | Scripts for the script button, including a Raspberry Pi shutdown over SSH |
 | `tools/` | Desktop preview and screenshot tools |
