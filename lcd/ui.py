@@ -274,7 +274,7 @@ def _save_home_snapshot(buf, idle_on, status):
         _write_all(_HOME_RAW, buf)
         handle = open(_HOME_META, "w")
         try:
-            handle.write("1\n" if idle_on else "0\n")
+            handle.write(("1\n" if idle_on else "0\n") + "v3\n")
         finally:
             handle.close()
     except OSError:
@@ -287,10 +287,12 @@ def load_home_snapshot(idle_on):
     try:
         handle = open(_HOME_META, "r")
         try:
-            idle = handle.read().strip()
+            lines = handle.read().splitlines()
         finally:
             handle.close()
-        if idle != ("1" if idle_on else "0"):
+        idle = lines[0].strip() if lines else ""
+        layout = lines[1].strip() if len(lines) > 1 else ""
+        if layout != "v3" or idle != ("1" if idle_on else "0"):
             return None
         if os.path.getsize(_HOME_RAW) != fbutil.FB_BYTES:
             return None
@@ -758,6 +760,16 @@ class Screen(object):
             )
         if self.page == "fan":
             return self.fan_buttons()
+        if self.page == "savers":
+            return self.show_buttons()
+        label = self.status if self.status else "SHUTDOWN PI"
+        return (
+            ("down", label, PINK, self._cell(0, 0)),
+            ("fan", "FAN", (70, 74, 84), self._cell(0, 1)),
+            ("savers", "SCREEN SAVERS", (70, 74, 84), self._cell(3, 1)),
+        )
+
+    def _cell(self, col, row):
         margin = 0
         gap = 1
         span_w = W - margin * 2 - gap * 3
@@ -766,25 +778,24 @@ class Screen(object):
         cell_h = span_h // 2
         extra_w = span_w - cell_w * 4
         extra_h = span_h - cell_h * 2
-        def cell(col, row):
-            return (
-                margin + col * (cell_w + gap),
-                margin + row * (cell_h + gap),
-                cell_w + (extra_w if col == 3 else 0),
-                cell_h + (extra_h if row == 1 else 0),
-            )
-        label = self.status if self.status else "SHUTDOWN PI"
+        return (
+            margin + col * (cell_w + gap),
+            margin + row * (cell_h + gap),
+            cell_w + (extra_w if col == 3 else 0),
+            cell_h + (extra_h if row == 1 else 0),
+        )
+
+    def show_buttons(self):
         idle_label = "SCREEN SAVER ON" if self.idle_on else "SCREEN SAVER OFF"
         idle_color = LIME if self.idle_on else ORANGE
         return (
-            ("down", label, PINK, cell(0, 0)),
-            ("marquee", "MARQUEE", CYAN, cell(1, 0)),
-            ("matrix", "MATRIX", YELLOW, cell(2, 0)),
-            ("starfield", "STARFIELD", (255, 80, 220), cell(3, 0)),
-            ("fan", "FAN", (0, 180, 255), cell(0, 1)),
-            ("plasma", "PLASMA", ORANGE, cell(1, 1)),
-            ("mystify", "MYSTIFY", (120, 80, 255), cell(2, 1)),
-            ("idle", idle_label, idle_color, cell(3, 1)),
+            ("saversback", "BACK", (58, 66, 96), self._cell(0, 0)),
+            ("marquee", "MARQUEE", CYAN, self._cell(1, 0)),
+            ("matrix", "MATRIX", YELLOW, self._cell(2, 0)),
+            ("starfield", "STARFIELD", (255, 80, 220), self._cell(3, 0)),
+            ("plasma", "PLASMA", ORANGE, self._cell(1, 1)),
+            ("mystify", "MYSTIFY", (120, 80, 255), self._cell(2, 1)),
+            ("idle", idle_label, idle_color, self._cell(3, 1)),
         )
 
     def fan_buttons(self):
@@ -872,7 +883,7 @@ class Screen(object):
                 center_line(buf, label, box, (244, 246, 252), SCALE)
 
     def _draw_home(self, buf, only=None, alpha=150):
-        shows = ("marquee", "matrix", "starfield", "plasma", "mystify")
+        launchers = ("marquee", "matrix", "starfield", "plasma", "mystify")
         for name, label, _color, box in self.buttons():
             if only is not None and name != only:
                 continue
@@ -890,17 +901,20 @@ class Screen(object):
             elif name == "idle":
                 fill_vgrad(buf, x, y, w, h, (176, 104, 36), (104, 52, 22), alpha)
                 ink = (255, 236, 214)
-            elif name in shows:
+            elif name in launchers:
                 fill_vgrad(buf, x, y, w, h, (78, 138, 150), (32, 72, 86), alpha)
                 ink = (236, 238, 242)
             else:
                 fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), alpha)
                 ink = (220, 224, 232)
-            text_scale = 1 if name in ("down", "fan", "idle") else None
+            text_scale = 1 if name in ("down", "fan", "idle", "savers", "saversback") else None
             center_text(buf, label, box, ink, text_scale)
 
     def paint_home(self, buf):
         self._paint_cached("home", self._draw_home, buf, (bool(self.idle_on), self.status or ""))
+
+    def paint_savers(self, buf):
+        self._paint_cached("savers", self._draw_home, buf, (bool(self.idle_on),))
 
     def _draw_confirm(self, buf, only=None):
         if only is None:
@@ -959,6 +973,9 @@ class Screen(object):
     def paint(self, buf):
         if self.page == "fan":
             self.paint_fan(buf)
+            return
+        if self.page == "savers":
+            self.paint_savers(buf)
             return
         if self.page == "home":
             self.paint_home(buf)
@@ -1266,6 +1283,13 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
         refresh_fan(screen)
         return
     if name == "fanback":
+        screen.page = "home"
+        return
+    if name == "savers":
+        screen.page = "savers"
+        screen.idle_on = idle_running()
+        return
+    if name == "saversback":
         screen.page = "home"
         return
     if name.startswith("s") and name[1:].isdigit():

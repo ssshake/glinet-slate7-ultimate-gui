@@ -5,7 +5,7 @@
 # start later in the boot and overwrite the duty.
 
 START=99
-USE_PROCD=1
+STOP=10
 
 MODE=/etc/dagganet-fan.mode
 PWM=/etc/dagganet-fan-pwm
@@ -25,28 +25,23 @@ duty_ok() {
 	[ "$pwm" -le 255 ]
 }
 
-stop_legacy() {
+start() {
+	override_on || return 0
+	duty_ok || return 0
+	[ -f "$HOLD" ] || return 1
+	/etc/init.d/gl_fan disable 2>/dev/null || true
+	/etc/init.d/gl_fan stop 2>/dev/null || true
+	start-stop-daemon -K -p "$PID" >/dev/null 2>&1 || true
+	rm -f "$PID"
+	start-stop-daemon -S -b -m -p "$PID" -x /bin/sh -- "$HOLD"
+}
+
+stop() {
 	if [ -f "$PID" ]; then
 		start-stop-daemon -K -p "$PID" >/dev/null 2>&1 || true
 		rm -f "$PID"
 	fi
-}
-
-start_service() {
-	override_on || return 0
-	duty_ok || return 0
-	/etc/init.d/gl_fan disable 2>/dev/null || true
-	/etc/init.d/gl_fan stop 2>/dev/null || true
-	stop_legacy
 	for p in $(pgrep -f '/root/dagganet/fan/fan_hold[.]sh' || true); do
 		kill "$p" 2>/dev/null || true
 	done
-	procd_open_instance
-	procd_set_param command /bin/sh "$HOLD"
-	procd_set_param respawn
-	procd_close_instance
-}
-
-service_stopped() {
-	stop_legacy
 }
