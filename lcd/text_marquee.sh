@@ -20,11 +20,14 @@ for arg in "$@"; do
 	[ "$arg" = "--idle" ] && IDLE=1
 done
 
+DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+HOLD_TOKEN=""
+
 cleanup() {
 	[ -n "$WATCHER_PID" ] && kill "$WATCHER_PID" 2>/dev/null
 	rm -f "$STOP_FLAG"
 	rm -rf "$TMP"
-	[ "$IDLE" = 1 ] || /etc/init.d/gl_screen start
+	[ -n "$HOLD_TOKEN" ] && /bin/sh "$DIR/screen_hold.sh" release "$HOLD_TOKEN"
 	exit 0
 }
 trap cleanup INT TERM EXIT
@@ -329,18 +332,7 @@ if [ "$any_blink" -eq 1 ]; then
 	render_strip off "$TMP/strip_off"
 fi
 
-if [ "$IDLE" != 1 ]; then
-	/etc/init.d/gl_screen stop
-	sleep 1
-	python3 -c '
-import mmap
-with open("/dev/fb0", "r+b") as f:
-    mm = mmap.mmap(f.fileno(), 43168)
-    mm[:] = b"\x00" * 43168
-    mm.flush()
-    mm.close()
-'
-fi
+HOLD_TOKEN=$(/bin/sh "$DIR/screen_hold.sh" acquire) || exit 1
 
 rm -f "$STOP_FLAG"
 if [ -e "$TOUCH_DEV" ]; then

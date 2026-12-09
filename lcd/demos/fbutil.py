@@ -87,9 +87,35 @@ def gl_screen(action):
 
 
 def idle_mode():
-    # The idle daemon owns gl_screen for the whole session. A child started
-    # with --idle must not stop or restart it between screensavers.
     return "--idle" in sys.argv
+
+
+def _hold_script():
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.normpath(os.path.join(here, "..", "screen_hold.sh"))
+
+
+def screen_acquire():
+    # Blocks until gl_screen and the event screen are gone, then returns a
+    # token. Touch must be opened only after this returns.
+    try:
+        out = subprocess.check_output(
+            ["/bin/sh", _hold_script(), "acquire"],
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    return out.decode().strip()
+
+
+def screen_release(token):
+    if not token:
+        return
+    subprocess.call(
+        ["/bin/sh", _hold_script(), "release", token],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def watch_touch(stop):
@@ -125,12 +151,11 @@ def run(draw, fps=30):
 
     signal.signal(signal.SIGINT, handle)
     signal.signal(signal.SIGTERM, handle)
+    token = screen_acquire()
+    if not token:
+        return
     try:
-        if not idle_mode():
-            gl_screen("stop")
         threading.Thread(target=watch_touch, args=(stop,), daemon=True).start()
-        if not idle_mode():
-            stop.wait(1.0)
         if stop.is_set():
             return
         buf = bytearray(FB_BYTES)
@@ -152,8 +177,7 @@ def run(draw, fps=30):
             finally:
                 mm.close()
     finally:
-        if not idle_mode():
-            gl_screen("start")
+        screen_release(token)
 
 
 def prime_left_column():
@@ -194,16 +218,13 @@ def play(draw, advance, step, fps=60):
 
     signal.signal(signal.SIGINT, handle)
     signal.signal(signal.SIGTERM, handle)
+    token = screen_acquire()
+    if not token:
+        return
     try:
-        if not idle_mode():
-            gl_screen("stop")
         threading.Thread(target=watch_touch, args=(stop,), daemon=True).start()
-        if not idle_mode():
-            stop.wait(1.0)
         if stop.is_set():
             return
-        if not idle_mode():
-            prime_left_column()
         advance()
         buffers = (bytearray(FB_BYTES), bytearray(FB_BYTES))
         jobs = queue.Queue(maxsize=1)
@@ -267,5 +288,4 @@ def play(draw, advance, step, fps=60):
             jobs.join()
             os.close(fd)
     finally:
-        if not idle_mode():
-            gl_screen("start")
+        screen_release(token)

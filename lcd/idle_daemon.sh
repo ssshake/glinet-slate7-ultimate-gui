@@ -2,8 +2,9 @@
 # Idle screen. After the configured number of quiet minutes, show the
 # text marquee, one demo, or rotate a list.
 # A touch ends the show and the timer starts again.
-# This process stops gl_screen once for the session. Children are started
-# with --idle so they do not restart it between items.
+# screen_hold.sh stops the UI that is up and puts it back when the show ends.
+# This process holds the screen across a cycle so items do not restore it
+# between demos.
 
 DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 CONF="/etc/dagganet-idle.conf"
@@ -13,31 +14,34 @@ MON_PID=""
 SHOW_PID=""
 SHOW_STARTED=0
 CYCLE_AT=0
-SCREEN=0
+HOLD_TOKEN=""
+MODE_FILE=/var/run/dagganet-ui.mode
 
-prime_panel() {
-	python3 -c '
-import mmap
-with open("/dev/fb0", "r+b") as f:
-    mm = mmap.mmap(f.fileno(), 43168)
-    mm[:] = b"\x00" * 43168
-    mm.flush()
-    mm.close()
-'
+ui_running() {
+	pgrep -f '/root/dagganet/lcd/ui[.]py' >/dev/null && return 0
+	pgrep -f '/root/dagganet/lcd/handoff[.]py' >/dev/null && return 0
+	return 1
 }
 
 take_screen() {
-	[ "$SCREEN" = 1 ] && return 0
-	/etc/init.d/gl_screen stop
-	sleep 1
-	prime_panel
-	SCREEN=1
+	[ -n "$HOLD_TOKEN" ] && return 0
+	HOLD_TOKEN=$(/bin/sh "$DIR/screen_hold.sh" acquire) || HOLD_TOKEN=""
 }
 
 give_screen() {
-	[ "$SCREEN" = 1 ] || return 0
-	SCREEN=0
-	/etc/init.d/gl_screen start
+	[ -n "$HOLD_TOKEN" ] || return 0
+	token=$HOLD_TOKEN
+	HOLD_TOKEN=""
+	/bin/sh "$DIR/screen_hold.sh" release "$token"
+}
+
+resume_monitor() {
+	mode=$(tr -d '\r' < "$MODE_FILE" 2>/dev/null || true)
+	if [ "$mode" = custom ] || ui_running; then
+		stop_monitor
+	elif [ -z "$MON_PID" ]; then
+		start_monitor
+	fi
 }
 
 cleanup() {
@@ -107,7 +111,8 @@ start_monitor() {
 }
 
 stop_monitor() {
-	[ -n "$MON_PID" ] && kill "$MON_PID" 2>/dev/null
+	[ -n "$MON_PID" ] || return 0
+	kill "$MON_PID" 2>/dev/null || true
 	wait "$MON_PID" 2>/dev/null
 	MON_PID=""
 }
@@ -122,7 +127,6 @@ show_busy() {
 	pgrep -f '/root/dagganet/lcd/demos/tunnel[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/mystify[.]py' >/dev/null && return 0
 	pgrep -f '/root/dagganet/lcd/demos/party[.]py' >/dev/null && return 0
-	pgrep -f '/root/dagganet/lcd/ui[.]py' >/dev/null && return 0
 	return 1
 }
 
@@ -143,7 +147,7 @@ run_blocking() {
 		sleep 5
 	fi
 	give_screen
-	start_monitor
+	resume_monitor
 }
 
 begin_show() {
@@ -236,7 +240,7 @@ cycle_session() {
 	done
 	SHOW_PID=""
 	give_screen
-	start_monitor
+	resume_monitor
 }
 
 date +%s > "$LAST_TOUCH_FILE"
@@ -244,6 +248,12 @@ start_monitor
 
 while true; do
 	load_conf
+	# The event screen reads the same touch device. Leave it to that process.
+	if ui_running; then
+		stop_monitor
+	elif [ -z "$MON_PID" ]; then
+		start_monitor
+	fi
 	if [ "$enabled" != 1 ]; then
 		sleep 2
 		continue

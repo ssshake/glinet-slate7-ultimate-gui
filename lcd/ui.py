@@ -6,10 +6,12 @@
 
 import fcntl
 import os
+import select
 import signal
 import struct
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "demos"))
@@ -36,10 +38,14 @@ DEBUG = "--debug" in sys.argv
 MIRROR_X = "--flip-x" in sys.argv
 SHUTDOWN = "/root/dagganet/pi/shutdown.sh"
 
-WHITE = (255, 255, 255)
-STATUS = (190, 225, 255)
-RED = (150, 28, 28)
-SLATE = (32, 40, 54)
+INK = (10, 0, 20)
+TITLE = (255, 245, 60)
+BG = (80, 0, 120)
+PINK = (255, 30, 170)
+CYAN = (0, 220, 255)
+YELLOW = (255, 220, 0)
+LIME = (160, 255, 0)
+ORANGE = (255, 110, 0)
 
 
 def ioc_read(nr, size):
@@ -75,25 +81,25 @@ def fill(buf, x, y, w, h, color):
         buf[offset:offset + span] = blob
 
 
-def text_width(text):
+def text_width(text, scale=SCALE):
     width = 0
-    gap = SCALE
+    gap = scale
     for ch in text:
         if ch == " ":
-            width += 4 * SCALE
+            width += 4 * scale
             continue
         pattern = text_marquee.pattern_for(ch)
         if not pattern:
             continue
-        width += len(pattern.split()) * SCALE + gap
+        width += len(pattern.split()) * scale + gap
     return width
 
 
-def blit(buf, text, x, y, color):
-    gap = SCALE
+def blit(buf, text, x, y, color, scale=SCALE):
+    gap = scale
     for ch in text:
         if ch == " ":
-            x += 4 * SCALE
+            x += 4 * scale
             continue
         pattern = text_marquee.pattern_for(ch)
         if not pattern:
@@ -102,54 +108,76 @@ def blit(buf, text, x, y, color):
             for row, bit in enumerate(bits):
                 if bit != "1":
                     continue
-                fill(buf, x, y + row * SCALE, SCALE, SCALE, color)
-            x += SCALE
+                fill(buf, x, y + row * scale, scale, scale, color)
+            x += scale
         x += gap
     return x
 
 
 def center_text(buf, text, box, color):
+    lines = text.split()
+    if not lines:
+        return
     x, y, w, h = box
-    tw = text_width(text)
-    th = 7 * SCALE
-    blit(buf, text, x + max(0, (w - tw) // 2), y + max(0, (h - th) // 2), color)
+    scale = SCALE
+    if any(text_width(line, SCALE) > w - 4 for line in lines):
+        scale = 1
+    line_h = 7 * scale
+    leading = 2
+    block = len(lines) * line_h + (len(lines) - 1) * leading
+    ty = y + max(0, (h - block) // 2)
+    for line in lines:
+        tw = text_width(line, scale)
+        blit(buf, line, x + max(0, (w - tw) // 2), ty, color, scale)
+        ty += line_h + leading
 
 
-def bright(color):
-    return tuple(min(255, channel + 80) for channel in color)
+def lift(color):
+    return tuple(min(255, channel + 50) for channel in color)
 
 
 class Screen(object):
     def __init__(self):
         self.page = "home"
-        self.status = "PI 10.0.4.2"
+        self.status = ""
         self.pressed = None
 
     def buttons(self):
-        top = 20
-        height = H - top - 4
-        gap = 8
-        width = (W - 12 - gap) // 2
-        left = (6, top, width, height)
-        right = (6 + width + gap, top, width, height)
         if self.page == "confirm":
+            top = 18
+            height = H - top - 2
+            gap = 4
+            width = (W - 4 - gap) // 2
             return (
-                ("yes", "YES", RED, left),
-                ("no", "NO", SLATE, right),
+                ("yes", "YES", LIME, (2, top, width, height)),
+                ("no", "NO", ORANGE, (2 + width + gap, top, width, height)),
             )
+        gap = 5
+        side = (W - gap * 3) // 4
+        if side > H:
+            side = H
+        used = side * 4 + gap * 3
+        x0 = (W - used) // 2
+        y0 = (H - side) // 2
+        def cell(col):
+            return (x0 + col * (side + gap), y0, side, side)
+        label = self.status if self.status else "SHUT DOWN PI"
         return (
-            ("down", "SHUT DOWN", RED, left),
-            ("test", "TEST", SLATE, right),
+            ("down", label, PINK, cell(0)),
+            ("t1", "TEST 1", CYAN, cell(1)),
+            ("t2", "TEST 2", YELLOW, cell(2)),
+            ("t3", "TEST 3", LIME, cell(3)),
         )
 
     def paint(self, buf):
-        buf[:] = fbutil.BLANK
-        title = "SHUT DOWN THE PI?" if self.page == "confirm" else self.status
-        tw = text_width(title)
-        blit(buf, title, max(4, (W - tw) // 2), 3, STATUS)
+        fill(buf, 0, 0, W, H, BG)
+        if self.page == "confirm":
+            title = "SHUT DOWN THE PI?"
+            tw = text_width(title)
+            blit(buf, title, max(2, (W - tw) // 2), 2, TITLE)
         for name, label, color, box in self.buttons():
-            fill(buf, box[0], box[1], box[2], box[3], bright(color) if name == self.pressed else color)
-            center_text(buf, label, box, WHITE)
+            fill(buf, box[0], box[1], box[2], box[3], lift(color) if name == self.pressed else color)
+            center_text(buf, label, box, INK)
 
     def hit(self, x, y):
         for name, _label, _color, box in self.buttons():
@@ -186,9 +214,6 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "yes":
         shutdown_pi(screen, fd, buf)
         return
-    if name == "test":
-        screen.page = "home"
-        screen.status = "T M%d %d R%d %d" % (x, y, raw_x, raw_y)
 
 
 def map_point(raw_x, raw_y):
@@ -211,6 +236,28 @@ def map_point(raw_x, raw_y):
     return x, y
 
 
+def note_touch():
+    try:
+        fd = os.open("/tmp/lcd_last_touch", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    except OSError:
+        return
+    try:
+        os.write(fd, str(int(time.time())).encode())
+    finally:
+        os.close(fd)
+
+
+def mark_custom():
+    try:
+        fd = os.open("/var/run/dagganet-ui.mode", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    except OSError:
+        return
+    try:
+        os.write(fd, b"custom\n")
+    finally:
+        os.close(fd)
+
+
 def main():
     stop = False
     caught = None
@@ -222,6 +269,10 @@ def main():
 
     signal.signal(signal.SIGINT, handle)
     signal.signal(signal.SIGTERM, handle)
+    wake_r, wake_w = os.pipe()
+    os.set_blocking(wake_w, False)
+    signal.set_wakeup_fd(wake_w)
+    mark_custom()
     if not SWITCH:
         fbutil.gl_screen("stop")
     fbutil.prime_left_column()
@@ -244,12 +295,27 @@ def main():
     try:
         while not stop:
             try:
+                ready, _write, _err = select.select([touch, wake_r], [], [])
+            except InterruptedError:
+                break
+            except OSError:
+                break
+            if stop or wake_r in ready:
+                try:
+                    os.read(wake_r, 64)
+                except OSError:
+                    pass
+                if stop:
+                    break
+            if touch not in ready:
+                continue
+            try:
                 data = os.read(touch, EVENT.size * 16)
             except InterruptedError:
                 break
             except OSError:
                 break
-            if not data:
+            if stop or not data:
                 break
             view = data
             while len(view) >= EVENT.size:
@@ -272,6 +338,9 @@ def main():
                             "touch raw %s %s -> %s %s down=%s\n"
                             % (pending_x, pending_y, x, y, down)
                         )
+                    if stop:
+                        break
+                    note_touch()
                     name = screen.hit(x, y) if down else None
                     if down:
                         if held != name:
@@ -285,11 +354,12 @@ def main():
                         screen.pressed = None
                         if chosen and chosen == screen.hit(x, y):
                             act(chosen, screen, fd, buf, x, y, pending_x, pending_y)
-                        elif screen.page == "home":
-                            screen.status = "M%d %d R%d %d" % (x, y, pending_x, pending_y)
                         screen.paint(buf)
                         present(fd, buf)
     finally:
+        signal.set_wakeup_fd(-1)
+        os.close(wake_r)
+        os.close(wake_w)
         os.close(touch)
         os.close(fd)
         if caught == signal.SIGINT and not SWITCH:

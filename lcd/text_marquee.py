@@ -324,12 +324,30 @@ def watch_touch(stop):
         os.close(fd)
 
 
-def gl_screen(action):
-    subprocess.call(["/etc/init.d/gl_screen", action])
+def hold_script():
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, "screen_hold.sh")
 
 
-def idle_mode():
-    return "--idle" in sys.argv
+def screen_acquire():
+    try:
+        out = subprocess.check_output(
+            ["/bin/sh", hold_script(), "acquire"],
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    return out.decode().strip()
+
+
+def screen_release(token):
+    if not token:
+        return
+    subprocess.call(
+        ["/bin/sh", hold_script(), "release", token],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def play(on, off, total, any_blink):
@@ -340,9 +358,16 @@ def play(on, off, total, any_blink):
 
     signal.signal(signal.SIGINT, handle)
     signal.signal(signal.SIGTERM, handle)
-    if not idle_mode():
-        gl_screen("stop")
-        time.sleep(1)
+    token = screen_acquire()
+    if not token:
+        return
+    try:
+        _play(stop, on, off, total, any_blink)
+    finally:
+        screen_release(token)
+
+
+def _play(stop, on, off, total, any_blink):
     threading.Thread(target=watch_touch, args=(stop,), daemon=True).start()
     show = on
     offset = total
@@ -350,9 +375,6 @@ def play(on, off, total, any_blink):
     with open(FB_DEV, "r+b") as fb:
         mm = mmap.mmap(fb.fileno(), FB_SIZE)
         try:
-            if not idle_mode():
-                mm[:] = bytes(FB_SIZE)
-                mm.flush()
             while not stop.is_set():
                 mm[:] = frame_at(show, offset)
                 mm.flush()
@@ -378,11 +400,7 @@ def main():
     if not compiled:
         fail("nothing to draw from %s" % path)
     on, off, total, any_blink = compiled
-    try:
-        play(on, off, total, any_blink)
-    finally:
-        if not idle_mode():
-            gl_screen("start")
+    play(on, off, total, any_blink)
 
 
 if __name__ == "__main__":
