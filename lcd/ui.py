@@ -5,6 +5,8 @@
 #   python3 /root/dagganet/lcd/ui.py --debug
 
 import fcntl
+import glob
+import math
 import os
 import select
 import signal
@@ -114,14 +116,15 @@ def blit(buf, text, x, y, color, scale=SCALE):
     return x
 
 
-def center_text(buf, text, box, color):
+def center_text(buf, text, box, color, scale=None):
     lines = text.split()
     if not lines:
         return
     x, y, w, h = box
-    scale = SCALE
-    if any(text_width(line, SCALE) > w - 4 for line in lines):
-        scale = 1
+    if scale is None:
+        scale = SCALE
+        if any(text_width(line, SCALE) > w - 4 for line in lines):
+            scale = 1
     line_h = 7 * scale
     leading = 2
     block = len(lines) * line_h + (len(lines) - 1) * leading
@@ -142,6 +145,10 @@ class Screen(object):
         self.status = ""
         self.pressed = None
         self.idle_on = idle_running()
+        self.fan_stock = True
+        self.fan_duty = 0
+        self.cpu_c = None
+        self.rpm = None
 
     def buttons(self):
         if self.page == "confirm":
@@ -153,30 +160,59 @@ class Screen(object):
                 ("yes", "YES", LIME, (2, top, width, height)),
                 ("no", "NO", ORANGE, (2 + width + gap, top, width, height)),
             )
-        margin = 3
-        gap = 4
-        shut_w = 74
-        grid_x = margin + shut_w + gap
-        cell_w = (W - grid_x - margin - gap * 2) // 3
+        if self.page == "fan":
+            return self.fan_buttons()
+        margin = 2
+        gap = 3
+        cell_w = (W - margin * 2 - gap * 3) // 4
         cell_h = (H - margin * 2 - gap) // 2
         def cell(col, row):
             return (
-                grid_x + col * (cell_w + gap),
+                margin + col * (cell_w + gap),
                 margin + row * (cell_h + gap),
                 cell_w,
                 cell_h,
             )
-        label = self.status if self.status else "SHUT DOWN PI"
+        label = self.status if self.status else "SHUTDOWN PI"
         idle_label = "SCREEN SAVER ON" if self.idle_on else "SCREEN SAVER OFF"
         idle_color = LIME if self.idle_on else ORANGE
         return (
-            ("down", label, PINK, (margin, margin, shut_w, H - margin * 2)),
-            ("marquee", "MARQUEE", CYAN, cell(0, 0)),
-            ("matrix", "MATRIX", YELLOW, cell(1, 0)),
-            ("starfield", "STARFIELD", (255, 80, 220), cell(2, 0)),
-            ("plasma", "PLASMA", ORANGE, cell(0, 1)),
-            ("mystify", "MYSTIFY", (120, 80, 255), cell(1, 1)),
-            ("idle", idle_label, idle_color, cell(2, 1)),
+            ("down", label, PINK, cell(0, 0)),
+            ("marquee", "MARQUEE", CYAN, cell(1, 0)),
+            ("matrix", "MATRIX", YELLOW, cell(2, 0)),
+            ("starfield", "STARFIELD", (255, 80, 220), cell(3, 0)),
+            ("fan", "FAN", (0, 180, 255), cell(0, 1)),
+            ("plasma", "PLASMA", ORANGE, cell(1, 1)),
+            ("mystify", "MYSTIFY", (120, 80, 255), cell(2, 1)),
+            ("idle", idle_label, idle_color, cell(3, 1)),
+        )
+
+    def fan_buttons(self):
+        margin = 2
+        gap = 3
+        top = 18
+        height = (H - top - margin - gap) // 2
+        width = (W - margin * 2 - gap * 3) // 4
+        def cell(col, row):
+            return (
+                margin + col * (width + gap),
+                top + row * (height + gap),
+                width,
+                height,
+            )
+        stock_label = "STOCK ON" if self.fan_stock else "STOCK OFF"
+        stock_color = LIME if self.fan_stock else ORANGE
+        wide = (W - margin * 2 - gap) // 2
+        y2 = top + height + gap
+        def percent(pwm):
+            return "%d%%" % math.ceil(pwm * 100 / 255.0)
+        return (
+            ("s50", percent(50), CYAN, cell(0, 0)),
+            ("s100", percent(100), YELLOW, cell(1, 0)),
+            ("s175", percent(175), ORANGE, cell(2, 0)),
+            ("s255", percent(255), PINK, cell(3, 0)),
+            ("stock", stock_label, stock_color, (margin, y2, wide, height)),
+            ("fanback", "BACK", (120, 80, 255), (margin + wide + gap, y2, wide, height)),
         )
 
     def paint(self, buf):
@@ -185,15 +221,37 @@ class Screen(object):
             title = "SHUT DOWN THE PI?"
             tw = text_width(title)
             blit(buf, title, max(2, (W - tw) // 2), 2, TITLE)
+        elif self.page == "fan":
+            if self.cpu_c is None:
+                temp = "--C"
+            else:
+                temp = "%dC" % self.cpu_c
+            if self.rpm is None:
+                rpm = "RPM --"
+            else:
+                rpm = "%d RPM" % self.rpm
+            title = temp + "  " + rpm
+            tw = text_width(title)
+            blit(buf, title, max(2, (W - tw) // 2), 2, TITLE)
         for name, label, color, box in self.buttons():
             x, y, w, h = box
+            chosen = (
+                self.page == "fan"
+                and not self.fan_stock
+                and name == "s%d" % self.fan_duty
+            )
+            text_scale = 1 if name in ("down", "fan", "stock") else None
             if name == self.pressed:
                 fill(buf, x, y, w, h, (255, 255, 255))
                 fill(buf, x + 4, y + 4, w - 8, h - 8, (0, 0, 0))
-                center_text(buf, label, box, (255, 255, 255))
+                center_text(buf, label, box, (255, 255, 255), text_scale)
+            elif chosen:
+                fill(buf, x, y, w, h, (255, 255, 255))
+                fill(buf, x + 3, y + 3, w - 6, h - 6, color)
+                center_text(buf, label, box, INK, text_scale)
             else:
                 fill(buf, x, y, w, h, color)
-                center_text(buf, label, box, INK)
+                center_text(buf, label, box, INK, text_scale)
 
     def hit(self, x, y):
         for name, _label, _color, box in self.buttons():
@@ -306,6 +364,76 @@ def toggle_idle(screen):
     screen.idle_on = idle_running() if on else False
 
 
+FAN_OVERRIDE = os.path.join(os.path.dirname(HERE), "fan", "fan_override.sh")
+FAN_PWM = "/etc/dagganet-fan-pwm"
+FAN_HOLD_PID = "/var/run/dagganet-fanhold.pid"
+
+
+def read_cpu_c():
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp", "r") as handle:
+            return int(handle.read().strip()) // 1000
+    except (OSError, ValueError):
+        return None
+
+
+def read_rpm():
+    for path in sorted(glob.glob("/sys/class/hwmon/hwmon*/fan*_input")):
+        try:
+            with open(path, "r") as handle:
+                return int(handle.read().strip())
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def fan_hold_running():
+    try:
+        with open(FAN_HOLD_PID, "r") as handle:
+            pid = int(handle.read().strip())
+        os.kill(pid, 0)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def read_fan_duty():
+    try:
+        with open(FAN_PWM, "r") as handle:
+            return int(handle.read().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def refresh_fan(screen):
+    screen.cpu_c = read_cpu_c()
+    screen.rpm = read_rpm()
+    screen.fan_stock = not fan_hold_running()
+    screen.fan_duty = read_fan_duty()
+
+
+def set_fan_speed(screen, speed):
+    subprocess.call(
+        ["/bin/sh", FAN_OVERRIDE, "set", str(speed)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    refresh_fan(screen)
+
+
+def toggle_stock_fan(screen):
+    if screen.fan_stock:
+        speed = screen.fan_duty if screen.fan_duty else 100
+        set_fan_speed(screen, speed)
+        return
+    subprocess.call(
+        ["/bin/sh", FAN_OVERRIDE, "stock"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    refresh_fan(screen)
+
+
 def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "down":
         screen.page = "confirm"
@@ -325,6 +453,19 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     }
     if name == "idle":
         toggle_idle(screen)
+        return
+    if name == "fan":
+        screen.page = "fan"
+        refresh_fan(screen)
+        return
+    if name == "fanback":
+        screen.page = "home"
+        return
+    if name in ("s50", "s100", "s175", "s255"):
+        set_fan_speed(screen, int(name[1:]))
+        return
+    if name == "stock":
+        toggle_stock_fan(screen)
         return
     if name in shows:
         show_loading(fd, buf)
@@ -416,7 +557,14 @@ def main():
     try:
         while not stop:
             try:
-                ready, _write, _err = select.select([touch, wake_r], [], [])
+                wait = 1.0 if screen.page == "fan" else None
+                ready, _write, _err = select.select([touch, wake_r], [], [], wait)
+                if not ready:
+                    if screen.page == "fan" and not stop:
+                        refresh_fan(screen)
+                        screen.paint(buf)
+                        present(fd, buf)
+                    continue
             except InterruptedError:
                 break
             except OSError:
