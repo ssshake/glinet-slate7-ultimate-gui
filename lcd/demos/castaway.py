@@ -24,6 +24,8 @@ WALK_LO = 108
 WALK_HI = 180
 FISH_X = 107
 SIT_X = 160
+# Facing away from the palm with his back against the trunk.
+SLEEP_X = 166
 TREE_BASE = (178, 63)
 TREE_BEND = (186, 38)
 CROWN = (166, 19)
@@ -337,10 +339,6 @@ def _island():
         for y in range(cy - 2, cy + 2):
             if (x, y) in pixels and abs((x - TREE_BASE[0] - 9) / 8.0) + abs((y - cy) / 2.5) < 1.0:
                 pixels[(x, y)] = _mix(pixels[(x, y)], (150, 120, 70), 0.45)
-    # A starfish at the far end, for anyone who looks closely.
-    sx, sy = cx + rx - 9, cy + 2
-    for ox, oy in ((0, 0), (-1, 0), (1, 0), (0, -1), (-1, 1), (1, 1)):
-        pixels[(sx + ox, sy + oy)] = (224, 70, 52)
     return _shape(pixels)
 
 
@@ -413,18 +411,41 @@ def shape_runs(name, shape, level):
     return _cached((name, level), lambda: (shape[0], shape[1], _runs(shape[2], PALETTES[level]["tint"], False)))
 
 
-def _foam_points():
+def _ring(grow_x=0.0, grow_y=0.0, near_only=False):
     points = []
     for i in range(140):
         a = i * 2 * math.pi / 140
-        x = int(round(ISLAND_X + (ISLAND_RX + 2) * math.cos(a)))
-        y = int(round(ISLAND_Y + (ISLAND_RY + 1.4) * math.sin(a)))
+        if near_only and math.sin(a) < -0.3:
+            continue
+        x = int(round(ISLAND_X + (ISLAND_RX + 2 + grow_x) * math.cos(a)))
+        y = int(round(ISLAND_Y + (ISLAND_RY + 1.4 + grow_y) * math.sin(a)))
         if not points or points[-1] != (x, y):
             points.append((x, y))
     return points
 
 
-FOAM = _foam_points()
+FOAM = _ring(near_only=True)
+# A faint swell creeps in a few pixels, then the shore foam thickens a little.
+# Rings grow less vertically because the sea is seen at a low angle, and the
+# far side is left out because the island would hide it.
+# Out in the water it is a few faint flecks. It reaches the sand, washes up
+# over the edge of the beach, then pulls back.
+SWELL_TICKS = 5
+# Each swell waits a random while after the last, so they don't keep time.
+SWELL_GAP = (HZ * 5, HZ * 12)
+_SHORE = [(x, y) for x, y in _ring(-1.0, -0.8, near_only=True)
+          if ((x - ISLAND_X) / float(ISLAND_RX)) ** 2 + ((y - ISLAND_Y) / float(ISLAND_RY)) ** 2 >= 1.0]
+_WASH = (_ring(-3.0, -2.0, near_only=True), _ring(-5.0, -3.0, near_only=True))
+SWELL_PATH = (
+    [(_ring(1.5 * d, 0.4 * d, near_only=True), "fleck") for d in (3, 2, 1)]
+    + [(_SHORE, "line"), (_WASH[0], "wash"), (_WASH[1], "wash"), (_WASH[0], "wash")]
+)
+SWELL_LANDS = 3
+# Shore foam per step from the moment the swell lands, in sevenths.
+SHORE_FOAM = (5, 5, 5, 5, 4, 3, 3)
+# Between swells: sevenths lit, and ticks between pattern changes.
+SHORE_REST = 2
+SHORE_SHIMMER = 10
 
 
 def _wobble(x):
@@ -552,6 +573,7 @@ GLINTS = [
 ]
 
 STATE = {"clock": int(CYCLE * 0.12), "tick": 0}
+SWELL = {"start": -HZ * 60, "next": HZ * 2}
 JOHN = {"x": 128.0, "face": 1, "mode": "idle", "timer": 30, "tx": 128.0, "then": "idle", "step": 0, "rod": "", "zz": 0}
 SHIPS = {"on": False, "x": 0.0, "dir": 1, "cool": HZ * 25, "waved": False}
 GULLS = {"on": False, "x": 0.0, "y": 8.0, "dir": 1, "cool": HZ * 12}
@@ -587,7 +609,7 @@ def _arrive():
         JOHN["face"] = -1
         JOHN["timer"] = random.randint(HZ * 10, HZ * 20)
     elif then == "sleep":
-        JOHN["face"] = 1
+        JOHN["face"] = -1
     else:
         JOHN["timer"] = random.randint(HZ * 2, HZ * 6)
 
@@ -613,7 +635,7 @@ def _johnny():
     mode = JOHN["mode"]
     night = is_night()
     if night and mode != "sleep" and not (mode == "walk" and JOHN["then"] == "sleep"):
-        _walk_to(SIT_X, "sleep")
+        _walk_to(SLEEP_X, "sleep")
         return
     if mode == "sleep":
         JOHN["zz"] += 1
@@ -710,6 +732,9 @@ def advance():
             glint["y"] = random.randrange(HORIZON + 2, H)
             glint["n"] = random.randint(2, 5)
             glint["life"] = random.randint(30, 90)
+    if STATE["tick"] >= SWELL["next"]:
+        SWELL["start"] = STATE["tick"]
+        SWELL["next"] = STATE["tick"] + random.randint(*SWELL_GAP)
     _sky_traffic()
     _johnny()
 
@@ -789,9 +814,32 @@ def _sea(buf, ink):
         for x in range(x0, x0 + glint["n"]):
             _put(buf, x, y, pair)
     foam = ink["foam"]
-    shift = STATE["tick"] // 5
+    tick = STATE["tick"]
+    step = (tick - SWELL["start"]) // SWELL_TICKS
+    if 0 <= step < len(SWELL_PATH):
+        points, style = SWELL_PATH[step]
+        if style == "fleck":
+            swell = ink["glint"]
+            for i, (x, y) in enumerate(points):
+                if i % 9 < 2:
+                    _put(buf, x, y, swell)
+        else:
+            gap = 9 if style == "line" else 5
+            for i, (x, y) in enumerate(points):
+                if i % gap < 3:
+                    _put(buf, x, y, foam)
+    # A thin line of shore foam is always there, slowly shimmering. A swell
+    # thickens it, then it settles back. The pattern keeps changing so no
+    # pixel sits still.
+    since = step - SWELL_LANDS
+    if 0 <= since < len(SHORE_FOAM):
+        amount = SHORE_FOAM[since]
+        pattern = step
+    else:
+        amount = SHORE_REST
+        pattern = tick // SHORE_SHIMMER
     for i, (x, y) in enumerate(FOAM):
-        if (i + shift) % 7 < 4:
+        if (i * 3 + pattern * 5) % 7 < amount:
             _put(buf, x, y, foam)
 
 
@@ -831,7 +879,7 @@ def _draw_johnny(buf, level, ink):
     if name == "rod":
         _draw_rod(buf, x, y, width, level, ink)
     elif name == "sleep":
-        _draw_snore(buf, x, y, ink)
+        _draw_snore(buf, x, y, width, ink)
 
 
 def _draw_rod(buf, x, y, width, level, ink):
@@ -862,11 +910,13 @@ def _draw_rod(buf, x, y, width, level, ink):
 ZED = ("1111", "..1.", ".1..", "1111")
 
 
-def _draw_snore(buf, x, y, ink):
+def _draw_snore(buf, x, y, width, ink):
     pair = ink["zzz"]
     for k in range(2):
         age = (JOHN["zz"] + k * 30) % 60
-        zx = x + 8 + age // 8 + k * 2
+        drift = 8 + age // 8 + k * 2
+        # Rise from the front of his face, away from the palm when he leans on it.
+        zx = x + drift if JOHN["face"] > 0 else x + width - drift - len(ZED[0])
         zy = y - 2 - age // 5
         for row, bits in enumerate(ZED):
             for col, bit in enumerate(bits):
