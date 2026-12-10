@@ -214,7 +214,7 @@ def main():
         with open(ui.BUTTONS_CONF, "w") as handle:
             handle.write(FAKE_BUTTONS)
 
-        preview.install_fakes({"idle": True, "stock": False, "duty": ui.fan_pwm(60), "bright": 7}, True)
+        preview.install_fakes({"idle": True, "stock": False, "duty": ui.fan_pwm(60), "bright": 7, "minutes": 5}, True)
         pin_stats()
         shoot_pages(args.zoom)
         shoot_savers(args.zoom)

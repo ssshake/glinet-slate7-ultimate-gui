@@ -99,7 +99,7 @@ A script button can ask before it runs. On a toggle, the question names the stat
 ![Screen savers, page 1](docs/screenshots/savers.png)
 ![Screen savers, page 2](docs/screenshots/savers2.png)
 
-Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or off. A touch ends any screen saver.
+Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or off. TIMEOUT sets how many quiet minutes pass before it starts: each tap steps through 1 to 10 minutes. Longer times can be set on the LuCI page, and the button shows them too. The next tap goes back to 1. A touch ends any screen saver.
 
 ## Side switch
 

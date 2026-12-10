@@ -107,6 +107,14 @@ def install_fakes(screen_state, fake_stats):
 
     ui.toggle_idle = toggle_idle
 
+    def write_idle_minutes(minutes):
+        screen_state["minutes"] = minutes
+        log("screen saver timeout %d min" % minutes)
+
+    screen_state.setdefault("minutes", 5)
+    ui.read_idle_minutes = lambda: screen_state["minutes"]
+    ui.write_idle_minutes = write_idle_minutes
+
     ui.read_rpm = lambda: None if screen_state["stock"] else 600 + screen_state["duty"] * 12
     ui.fan_override_on = lambda: not screen_state["stock"]
     ui.read_fan_duty = lambda: screen_state["duty"]
@@ -364,7 +372,7 @@ class Preview(object):
     def state_tag(self):
         s = self.screen
         return (
-            s.page, s.pressed, s.client_page, s.idle_on, s.fan_stock, s.fan_duty, s.bright, s.rpm, s.cpu_c,
+            s.page, s.pressed, s.client_page, s.idle_on, s.idle_minutes, s.fan_stock, s.fan_duty, s.bright, s.rpm, s.cpu_c,
             ui.clock_text(), s.meter_tag(), tuple(s.clients), s.ping_rev,
             tuple(sorted(s.custom_note.items())), s.confirm_title,
         )
@@ -390,6 +398,7 @@ class Preview(object):
         if self.screen.page == "fan" and now - self.fan_at >= 1.0:
             self.fan_at = now
             ui.refresh_fan(self.screen)
+        ui.save_idle_minutes(self.screen, now)
         if self.state_tag() != self.shown:
             self.redraw()
         self.root.after(100, self.tick)

@@ -760,6 +760,9 @@ class Screen(object):
         self.status = ""
         self.pressed = None
         self.idle_on = idle_running()
+        self.idle_minutes = read_idle_minutes()
+        self.idle_save_at = None
+        self._live_labels = ()
         self.fan_stock = True
         self.fan_duty = 0
         self.bright = BRIGHT_LEVELS
@@ -924,7 +927,7 @@ class Screen(object):
             ("marquee", "MARQUEE", CYAN, self._cell(1, 0)),
             ("matrix", "MATRIX", YELLOW, self._cell(2, 0)),
             ("saversnext", "NEXT", (58, 66, 96), self._cell(3, 0)),
-            ("starfield", "STARFIELD", (255, 80, 220), self._cell(0, 1)),
+            ("idletime", "TIMEOUT\n%d MIN" % self.idle_minutes, (58, 66, 96), self._cell(0, 1)),
             ("plasma", "PLASMA", ORANGE, self._cell(1, 1)),
             ("mystify", "MYSTIFY", (120, 80, 255), self._cell(2, 1)),
             ("saversback", "BACK", (58, 66, 96), self._cell(3, 1)),
@@ -938,6 +941,7 @@ class Screen(object):
             ("saversprev", "PREV", (58, 66, 96), self._cell(3, 0)),
             ("fish", "FISH", (40, 140, 220), self._cell(0, 1)),
             ("castaway", "CASTAWAY", (40, 140, 220), self._cell(1, 1)),
+            ("starfield", "STARFIELD", (255, 80, 220), self._cell(2, 1)),
         )
 
     def fan_buttons(self):
@@ -1103,7 +1107,9 @@ class Screen(object):
             else:
                 fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), alpha)
                 ink = (220, 224, 232)
-            text_scale = 1 if name in ("fan", "idle", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "life", "fish", "castaway", "clients", "clientsback", "clientprev", "clientnext") or self._custom_slot(name) is not None else None
+            if name in self._live_labels:
+                continue
+            text_scale = 1 if name in ("fan", "idle", "idletime", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "life", "fish", "castaway", "clients", "clientsback", "clientprev", "clientnext") or self._custom_slot(name) is not None else None
             center_text(buf, label, box, ink, text_scale)
 
     def _custom_slot(self, name):
@@ -1193,7 +1199,17 @@ class Screen(object):
         blit(buf, temp, x + (w - tw) // 2, ty + 2 * step, ink, 1)
 
     def paint_savers(self, buf):
-        self._paint_cached("savers", self._draw_home, buf, (bool(self.idle_on),))
+        # The timeout label changes on every tap, so it stays out of the cached
+        # page and is drawn on top. Rebuilding the page made each tap slow.
+        self._live_labels = ("idletime",)
+        try:
+            self._paint_cached("savers", self._draw_home, buf, (bool(self.idle_on),))
+        finally:
+            self._live_labels = ()
+        for name, label, _color, box in self.buttons():
+            if name == "idletime":
+                ink = (255, 255, 255) if name == self.pressed else (220, 224, 232)
+                center_text(buf, label, box, ink, 1)
 
     def paint_savers2(self, buf):
         self._paint_cached("savers2", self._draw_home, buf, ())
@@ -1707,29 +1723,71 @@ def idle_running():
         return False
 
 
-def write_idle_enabled(on):
+def write_idle_setting(key, value):
     lines = []
     try:
         with open(IDLE_CONF, "r") as handle:
             lines = handle.read().splitlines()
     except OSError:
         lines = []
-    value = "enabled=1" if on else "enabled=0"
+    entry = "%s=%s" % (key, value)
     found = False
     out = []
     for line in lines:
-        if line.startswith("enabled="):
-            out.append(value)
+        if line.startswith(key + "="):
+            out.append(entry)
             found = True
         else:
             out.append(line)
     if not found:
-        out.insert(0, value)
+        out.insert(0, entry)
     try:
         with open(IDLE_CONF, "w") as handle:
             handle.write("\n".join(out) + "\n")
     except OSError:
         pass
+
+
+def write_idle_enabled(on):
+    write_idle_setting("enabled", "1" if on else "0")
+
+
+def read_idle_minutes():
+    # Same default and limits as load_conf in idle_daemon.sh.
+    try:
+        with open(IDLE_CONF, "r") as handle:
+            for line in handle:
+                if line.startswith("minutes="):
+                    value = line[len("minutes="):].strip().strip('"')
+                    if value.isdigit():
+                        return max(1, min(1440, int(value)))
+                    break
+    except OSError:
+        pass
+    return 1
+
+
+def write_idle_minutes(minutes):
+    write_idle_setting("minutes", str(minutes))
+
+
+# Taps in a row only move the number. The file is written once they stop.
+IDLE_SAVE_DELAY = 1.5
+
+
+def cycle_idle_minutes(screen):
+    # 1 to 10 in turn. A longer time set on the LuCI page goes back to 1.
+    screen.idle_minutes = screen.idle_minutes + 1 if screen.idle_minutes < 10 else 1
+    screen.idle_save_at = time.monotonic() + IDLE_SAVE_DELAY
+
+
+def save_idle_minutes(screen, now=None):
+    # Writes a pending timeout once its delay has passed. now=None forces it.
+    due = screen.idle_save_at
+    if due is None or (now is not None and now < due):
+        return
+    screen.idle_save_at = None
+    write_idle_minutes(screen.idle_minutes)
 
 
 def stop_legacy_idle():
@@ -2225,6 +2283,8 @@ def run_custom(screen, fd, buf, name):
 
 
 def act(name, screen, fd, buf, x, y, raw_x, raw_y):
+    if name != "idletime":
+        save_idle_minutes(screen)
     if name == "no":
         screen.page = "home"
         return
@@ -2280,6 +2340,10 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "savers":
         screen.page = "savers"
         screen.idle_on = idle_running()
+        screen.idle_minutes = read_idle_minutes()
+        return
+    if name == "idletime":
+        cycle_idle_minutes(screen)
         return
     if name == "saversback":
         screen.page = "home"
@@ -2434,7 +2498,11 @@ def main():
                     wait = 1.0
                 else:
                     wait = None
+                if screen.idle_save_at is not None:
+                    left = max(0.0, screen.idle_save_at - time.monotonic())
+                    wait = left if wait is None else min(wait, left)
                 ready, _write, _err = select.select([touch, wake_r], [], [], wait)
+                save_idle_minutes(screen, time.monotonic())
                 if not ready:
                     if screen.page == "fan" and not stop:
                         refresh_fan(screen)
@@ -2521,6 +2589,7 @@ def main():
                         screen.paint(buf)
                         present(fd, buf)
     finally:
+        save_idle_minutes(screen)
         if caught == signal.SIGTERM and os.path.exists("/var/run/dagganet-wait-stock"):
             play_wait(fd)
         signal.set_wakeup_fd(-1)
