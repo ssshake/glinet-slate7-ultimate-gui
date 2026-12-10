@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the screensaver and fan override as boot services.
+# Install the screensaver, fan override and brightness sync as boot services.
 # Run on the router after this repo is at /root/dagganet:
 #   sh /root/dagganet/install-services.sh
 # setup-ui.sh and luci/install.sh call this too.
@@ -29,6 +29,10 @@ install_one() {
 
 install_one dagganet-idle "$ROOT/lcd/init.d/dagganet-idle"
 install_one dagganet-fan "$ROOT/fan/init.d/dagganet-fan"
+install_one dagganet-brightness "$ROOT/lcd/init.d/dagganet-brightness"
+
+sh /etc/rc.common /etc/init.d/dagganet-brightness restart || fail "Brightness sync did not start"
+echo "The custom screen follows the brightness set in the GL.iNet admin panel."
 
 # A screensaver that was started from the web page has no boot link.
 # Hand it to the service when the saved config says it is on.

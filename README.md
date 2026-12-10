@@ -58,7 +58,15 @@ Add **Text marquee** to the idle screen saver, and the sign comes back on its ow
 
 The top row shows WAN throughput, CPU load, memory, CPU temperature and the number of connected clients. The clock sits in the middle. The backdrop is the wallpaper you set for the stock screen in the GL.iNet admin panel.
 
-The top-left button runs a script of your choice, under a label you pick. Tapping the UP/DN rates opens the network check.
+The top-left button runs a script of your choice, under a label you pick. Tapping the UP/DN rates opens the network check, and tapping the clock opens the brightness screen.
+
+### Brightness
+
+![Brightness](docs/screenshots/brightness.png)
+
+To get here, tap the clock in the middle of the home screen. Drag or tap the bar, then tap OK to return home. The new level takes effect as you drag and is saved when you lift your finger.
+
+This is the same screen brightness setting as the GL.iNet admin panel, so the stock screen and the web UI follow whatever you pick here. The custom screen and screen savers follow a change made in the admin panel too.
 
 ### Fan
 
@@ -91,7 +99,7 @@ A script button can ask before it runs. On a toggle, the question names the stat
 ![Screen savers, page 1](docs/screenshots/savers.png)
 ![Screen savers, page 2](docs/screenshots/savers2.png)
 
-Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or off. A touch ends any screen saver.
+Tap a name to play it now. SCREEN SAVER ON/OFF turns the idle screen saver on or off. TIMEOUT sets how many quiet minutes pass before it starts: each tap steps through 1 to 10 minutes. Longer times can be set on the LuCI page, and the button shows them too. The next tap goes back to 1. A touch ends any screen saver.
 
 ## Side switch
 
@@ -138,7 +146,7 @@ The setup script:
 - Installs the LuCI page.
 - Binds the side switch to this UI.
 - Stops `gl_screen` from starting at boot.
-- Installs the `dagganet-idle` and `dagganet-fan` boot services.
+- Installs the `dagganet-idle`, `dagganet-fan` and `dagganet-brightness` boot services. The last one keeps the custom screen and screen savers at the brightness set in the GL.iNet admin panel, which the stock screen otherwise only applies while it is showing.
 
 Afterwards, log out of LuCI and back in, and flip the side switch once so the screen matches it.
 
@@ -146,9 +154,9 @@ The pieces can also be installed on their own:
 
 | Script | Installs |
 | --- | --- |
-| `luci/install.sh` | The LuCI page and both services |
-| `lcd/setup-ui.sh` | The side switch hook and both services |
-| `install-services.sh` | Only the screen saver and fan boot services |
+| `luci/install.sh` | The LuCI page and the boot services |
+| `lcd/setup-ui.sh` | The side switch hook and the boot services |
+| `install-services.sh` | Only the screen saver, fan and brightness boot services |
 
 ## Uninstall
 
@@ -161,7 +169,7 @@ ssh -t root@192.168.8.1 sh /root/dagganet/uninstall.sh
 The script lists what it is about to remove, asks you to type `yes`, then explains each step as it goes. It:
 
 - Stops the custom screen, screen savers and marquee.
-- Removes the screen saver and fan boot services, and hands the fan back to the stock fan control.
+- Removes the screen saver, fan and brightness boot services, and hands the fan back to the stock fan control.
 - Unhooks the side switch and turns the stock GL.iNet screen back on, including at boot.
 - Removes the DaGGaNet page from LuCI.
 - Deletes all DaGGaNet settings.

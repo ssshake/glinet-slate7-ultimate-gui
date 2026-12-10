@@ -1,0 +1,27 @@
+#!/bin/sh /etc/rc.common
+# Backlight sync. Installed to /etc/init.d/dagganet-brightness by
+# install-services.sh. Applies the GL.iNet admin panel's screen brightness
+# while the custom screen or a screen saver is up.
+
+START=99
+STOP=10
+
+PID=/var/run/dagganet-brightness.pid
+DAEMON=/root/dagganet/lcd/brightness_sync.sh
+
+start() {
+	[ -f "$DAEMON" ] || return 1
+	start-stop-daemon -K -p "$PID" >/dev/null 2>&1 || true
+	rm -f "$PID"
+	start-stop-daemon -S -b -m -p "$PID" -x /bin/sh -- "$DAEMON"
+}
+
+stop() {
+	if [ -f "$PID" ]; then
+		start-stop-daemon -K -p "$PID" >/dev/null 2>&1 || true
+		rm -f "$PID"
+	fi
+	for p in $(pgrep -f '/root/dagganet/lcd/brightness_sync[.]sh' || true); do
+		kill "$p" 2>/dev/null || true
+	done
+}

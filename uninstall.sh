@@ -40,8 +40,8 @@ say "Stopping the custom screen, screen savers and marquee..."
 stop_programs
 stop_programs
 
-say "Removing the screen saver and fan boot services..."
-for service in dagganet-idle dagganet-fan; do
+say "Removing the screen saver, fan and brightness boot services..."
+for service in dagganet-idle dagganet-fan dagganet-brightness; do
 	if [ -f "/etc/init.d/$service" ]; then
 		sh /etc/rc.common "/etc/init.d/$service" stop >/dev/null 2>&1
 		sh /etc/rc.common "/etc/init.d/$service" disable >/dev/null 2>&1
