@@ -25,20 +25,7 @@ NEED_PAUSE = False
 RESUME_AT = 0.0
 
 BG = (4, 8, 18)
-# Young cells flash white-blue, then settle from bright blue to deep blue.
-LIVE_COLORS = (
-    (214, 236, 255),
-    (120, 196, 255),
-    (48, 144, 240),
-    (24, 92, 214),
-    (14, 48, 156),
-)
-FADE_COLORS = (
-    (22, 52, 110),
-    (14, 34, 78),
-    (10, 22, 52),
-    (6, 12, 28),
-)
+CELL = (64, 156, 255)
 
 _PACKED = {}
 
@@ -80,18 +67,13 @@ for _y in range(BH):
 
 LIVE = [0] * CELLS
 NEXT = [0] * CELLS
-AGE = [0] * CELLS
-FADE = [0] * CELLS
 STILL = 0
 
 
 def _stamp(cells):
     for x, y in cells:
         if 0 <= x < BW and 0 <= y < BH:
-            i = y * BW + x
-            LIVE[i] = 1
-            AGE[i] = 1
-            FADE[i] = 0
+            LIVE[y * BW + x] = 1
 
 
 def _pattern(origin_x, origin_y, rows):
@@ -107,8 +89,6 @@ def reseed():
     global STILL, NEED_PAUSE
     for i in range(CELLS):
         LIVE[i] = 1 if random.random() < 0.08 else 0
-        AGE[i] = 1 if LIVE[i] else 0
-        FADE[i] = 0
     _stamp(_pattern(random.randrange(0, BW - 3), random.randrange(0, BH - 2), ("010", "001", "111")))
     _stamp(_pattern(random.randrange(0, BW - 3), random.randrange(0, BH - 2), ("111", "100", "010")))
     STILL = 0
@@ -135,38 +115,22 @@ def step():
     global STILL
     live = LIVE
     nxt = NEXT
-    age = AGE
-    fade = FADE
     nei = NEI
     pop = 0
     for i in range(CELLS):
         n = 0
         for j in nei[i]:
             n += live[j]
-        if live[i]:
-            if n == 2 or n == 3:
-                nxt[i] = 1
-                age[i] = age[i] + 1 if age[i] < 40 else 40
-                fade[i] = 0
-                pop += 1
-            else:
-                nxt[i] = 0
-                age[i] = 0
-                fade[i] = 4
-        elif n == 3:
+        if n == 3 or (n == 2 and live[i]):
             nxt[i] = 1
-            age[i] = 1
-            fade[i] = 0
             pop += 1
         else:
             nxt[i] = 0
-            if fade[i]:
-                fade[i] -= 1
     LIVE[:] = nxt
     if pop == 0:
         reseed()
         return
-    # Age is not part of this. A still life or a blinker repeats the same cells.
+    # A still life or a blinker repeats the same cells.
     key = _pattern_key()
     if key in HISTORY:
         STILL += 1
@@ -179,34 +143,10 @@ def step():
         reseed()
 
 
-# One vertical strip per color, copied across the three lit columns.
-_BLOBS = [b""]
-for _fade in reversed(FADE_COLORS):
-    _lo, _hi = packed(_fade)
-    _BLOBS.append(bytes((_lo, _hi)) * LIT)
-for _live in LIVE_COLORS:
-    _lo, _hi = packed(_live)
-    _BLOBS.append(bytes((_lo, _hi)) * LIT)
-COLOR = [0] * CELLS
-
-
-def _paint_index(i):
-    if LIVE[i]:
-        age = AGE[i]
-        if age <= 1:
-            COLOR[i] = 5
-        elif age <= 3:
-            COLOR[i] = 6
-        elif age <= 8:
-            COLOR[i] = 7
-        elif age <= 16:
-            COLOR[i] = 8
-        else:
-            COLOR[i] = 9
-    elif FADE[i]:
-        COLOR[i] = FADE[i]
-    else:
-        COLOR[i] = 0
+# One vertical strip, copied across the lit columns of each live cell.
+_lo, _hi = packed(CELL)
+BLOB = bytes((_lo, _hi)) * LIT
+SPAN = len(BLOB)
 
 
 def advance():
@@ -217,15 +157,14 @@ def advance():
     if time.monotonic() < RESUME_AT:
         return
     step()
-    for i in range(CELLS):
-        _paint_index(i)
 
 
 def draw(buf):
     buf[:] = BG_FRAME
     offs = fbutil.COL_OFF
-    color = COLOR
-    blobs = _BLOBS
+    live = LIVE
+    blob = BLOB
+    span = SPAN
     bw = BW
     pitch = PITCH
     lit = LIT
@@ -235,9 +174,7 @@ def draw(buf):
         row = y * bw
         px = ox
         for x in range(bw):
-            blob = blobs[color[row + x]]
-            if blob:
-                span = len(blob)
+            if live[row + x]:
                 for dx in range(lit):
                     base = offs[px + dx] + dest
                     buf[base:base + span] = blob
@@ -245,8 +182,6 @@ def draw(buf):
 
 
 reseed()
-for _i in range(CELLS):
-    _paint_index(_i)
 
 if __name__ == "__main__":
     # Same path as starfield and comet: one full-buffer write, no mmap.
