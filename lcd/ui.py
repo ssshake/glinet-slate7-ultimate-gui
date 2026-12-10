@@ -1008,7 +1008,6 @@ class Screen(object):
             bar_h = speeds[0][3][3]
             fill_range(buf, x0, y0, bar_w, bar_h)
         for name, label, color, box in speeds:
-            index = FAN_SPEEDS.index(int(label[:-1]))
             x, y, w, h = box
             pressed = name == self.pressed
             chosen = (not self.fan_stock and name == "s%d" % self.fan_duty)
@@ -1019,7 +1018,7 @@ class Screen(object):
             elif pressed:
                 ink = (255, 255, 255)
             else:
-                ink = (90, 52, 28) if index < 4 else (0, 0, 0)
+                ink = (0, 0, 0)
             center_text(buf, label, box, ink, SCALE)
         for name, label, color, box in others:
             x, y, w, h = box
