@@ -56,6 +56,8 @@ Add **Text marquee** to the idle screen saver, and the sign comes back on its ow
 
 ### Home
 
+![Home screen](docs/screenshots/home.png)
+
 The top row shows WAN throughput, CPU load, memory, CPU temperature and the number of connected clients. The clock sits in the middle. The backdrop is the wallpaper you set for the stock screen in the GL.iNet admin panel.
 
 The top-left button runs a script of your choice, under a label you pick. Tapping the ▲/▼ upload and download rates opens the network check, and tapping the clock opens the brightness screen.
