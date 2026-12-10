@@ -24,6 +24,8 @@ WALK_LO = 108
 WALK_HI = 180
 FISH_X = 107
 SIT_X = 160
+# Facing away from the palm with his back against the trunk.
+SLEEP_X = 166
 TREE_BASE = (178, 63)
 TREE_BEND = (186, 38)
 CROWN = (166, 19)
@@ -607,7 +609,7 @@ def _arrive():
         JOHN["face"] = -1
         JOHN["timer"] = random.randint(HZ * 10, HZ * 20)
     elif then == "sleep":
-        JOHN["face"] = 1
+        JOHN["face"] = -1
     else:
         JOHN["timer"] = random.randint(HZ * 2, HZ * 6)
 
@@ -633,7 +635,7 @@ def _johnny():
     mode = JOHN["mode"]
     night = is_night()
     if night and mode != "sleep" and not (mode == "walk" and JOHN["then"] == "sleep"):
-        _walk_to(SIT_X, "sleep")
+        _walk_to(SLEEP_X, "sleep")
         return
     if mode == "sleep":
         JOHN["zz"] += 1
@@ -877,7 +879,7 @@ def _draw_johnny(buf, level, ink):
     if name == "rod":
         _draw_rod(buf, x, y, width, level, ink)
     elif name == "sleep":
-        _draw_snore(buf, x, y, ink)
+        _draw_snore(buf, x, y, width, ink)
 
 
 def _draw_rod(buf, x, y, width, level, ink):
@@ -908,11 +910,13 @@ def _draw_rod(buf, x, y, width, level, ink):
 ZED = ("1111", "..1.", ".1..", "1111")
 
 
-def _draw_snore(buf, x, y, ink):
+def _draw_snore(buf, x, y, width, ink):
     pair = ink["zzz"]
     for k in range(2):
         age = (JOHN["zz"] + k * 30) % 60
-        zx = x + 8 + age // 8 + k * 2
+        drift = 8 + age // 8 + k * 2
+        # Rise from the front of his face, away from the palm when he leans on it.
+        zx = x + drift if JOHN["face"] > 0 else x + width - drift - len(ZED[0])
         zy = y - 2 - age // 5
         for row, bits in enumerate(ZED):
             for col, bit in enumerate(bits):
