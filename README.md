@@ -72,7 +72,7 @@ This is the same screen brightness setting as the GL.iNet admin panel, so the st
 
 ![Fan control](docs/screenshots/fan.png)
 
-Pick a fixed fan speed from 0% to 100%, or revert control back to the stock `gl_fan` with the STOCK button. The title shows the CPU temperature and fan RPM. Your choices in this screen survive reboots. 
+Pick a fixed fan speed from 0% to 100%, or revert control back to the stock `gl_fan` with the STOCK button, which is green while the stock control is in charge. The CPU temperature and fan RPM sit between STOCK and BACK. Your choices in this screen survive reboots. 
 
 The issue with the stock firmware's fan control is it only kicks the fan in at 70C which means the fan usually never runs and the device runs hotter than it needs to. I found that running the fan at 20% is basically silent and reduced the temperature of the CPU by up to 20C! Switching between manual and default control is dead simple. I prefer to leave mine at 20% all of the time. Even 40% is not that loud and cools it even further. 
 

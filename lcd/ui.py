@@ -947,8 +947,9 @@ class Screen(object):
     def fan_buttons(self):
         margin = 2
         gap = 3
-        top = 18
-        height = (H - top - margin - gap) // 2
+        top = margin
+        row = 27
+        height = H - margin * 2 - gap - row
         bar_x = margin
         bar_w = W - margin * 2
         speed_w = bar_w // 6
@@ -957,9 +958,9 @@ class Screen(object):
             width = speed_w + (1 if col >= 6 - extra else 0)
             x = bar_x + col * speed_w + max(0, col - (6 - extra))
             return (x, top, width, height)
-        stock_label = "STOCK ON" if self.fan_stock else "STOCK OFF"
-        stock_color = (52, 118, 186) if self.fan_stock else (214, 112, 36)
-        wide = (W - margin * 2 - gap) // 2
+        # Green while the stock gl_fan is in charge, muted while overridden.
+        stock_color = (40, 170, 70) if self.fan_stock else (42, 45, 52)
+        third = (W - margin * 2 - gap * 2) // 3
         y2 = top + height + gap
         buttons = []
         for col, percent in enumerate(FAN_SPEEDS):
@@ -970,27 +971,28 @@ class Screen(object):
                 fan_color(col),
                 speed_cell(col),
             ))
-        buttons.append(("stock", stock_label, stock_color, (margin, y2, wide, height)))
-        buttons.append((
-            "fanback",
-            "BACK",
-            (58, 66, 96),
-            (margin + wide + gap, y2, wide, height),
-        ))
+        buttons.append(("stock", "STOCK", stock_color, (margin, y2, third, row)))
+        right = margin + (third + gap) * 2
+        buttons.append(("fanback", "BACK", (58, 66, 96), (right, y2, W - margin - right, row)))
         return tuple(buttons)
+
+    def fan_info_box(self):
+        buttons = self.fan_buttons()
+        stock = buttons[-2][3]
+        back = buttons[-1][3]
+        x = stock[0] + stock[2]
+        return (x, stock[1], back[0] - x, stock[3])
 
     def paint_fan(self, buf):
         fill(buf, 0, 0, W, H, FAN_BG)
-        if self.cpu_c is None:
-            temp = "--C"
-        else:
-            temp = "%dC" % self.cpu_c
-        if self.rpm is None:
-            rpm = "RPM --"
-        else:
-            rpm = "%d RPM" % self.rpm
-        title = temp + "  " + rpm
-        blit(buf, title, max(2, (W - text_width(title)) // 2), 2, (214, 222, 236))
+        temp = "--C" if self.cpu_c is None else "%dC" % self.cpu_c
+        rpm = "-- RPM" if self.rpm is None else "%d RPM" % self.rpm
+        x, y, w, h = self.fan_info_box()
+        ink = (214, 222, 236)
+        block = 7 * SCALE + 3 + 7
+        ty = y + max(0, (h - block) // 2)
+        blit(buf, temp, x + (w - text_width(temp, SCALE)) // 2, ty, ink, SCALE)
+        blit(buf, rpm, x + (w - text_width(rpm, 1)) // 2, ty + 7 * SCALE + 3, ink, 1)
         speeds = []
         others = []
         for name, label, color, box in self.buttons():
