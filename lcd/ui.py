@@ -287,7 +287,7 @@ def _save_home_snapshot(buf, idle_on, status, tag):
         _write_all(_HOME_RAW, buf)
         handle = open(_HOME_META, "w")
         try:
-            handle.write(("1\n" if idle_on else "0\n") + "v4\n" + tag + "\n")
+            handle.write(("1\n" if idle_on else "0\n") + "v5\n" + tag + "\n")
         finally:
             handle.close()
     except OSError:
@@ -306,7 +306,7 @@ def load_home_snapshot(idle_on, tag):
         idle = lines[0].strip() if lines else ""
         layout = lines[1].strip() if len(lines) > 1 else ""
         saved_tag = lines[2].strip() if len(lines) > 2 else ""
-        if layout != "v4" or idle != ("1" if idle_on else "0") or saved_tag != tag:
+        if layout != "v5" or idle != ("1" if idle_on else "0") or saved_tag != tag:
             return None
         if os.path.getsize(_HOME_RAW) != fbutil.FB_BYTES:
             return None
@@ -1113,6 +1113,11 @@ class Screen(object):
                 continue
             text_scale = 1 if name in ("fan", "idle", "idletime", "savers", "saversback", "saversnext", "saversprev", "party", "comet", "life", "fish", "castaway", "clients", "clientsback", "clientprev", "clientnext") or self._custom_slot(name) is not None else None
             center_text(buf, label, box, ink, text_scale)
+        if only is None and self.page == "home":
+            # Part of the cached page, so the saved startup picture has it too.
+            x, y, w, _h = self.stats_box()
+            clock = self.clock_box()
+            fill_alpha(buf, x, y, w, clock[1] + clock[3] - y, (6, 8, 14), 90)
 
     def _custom_slot(self, name):
         if len(name) == 2 and name[0] == "c" and name[1] in "0123":
@@ -1147,9 +1152,6 @@ class Screen(object):
             saved = self.pressed
             self.pressed = None
             self._paint_cached("home", self._draw_home, buf, struct)
-            x, y, w, _h = self.stats_box()
-            clock = self.clock_box()
-            fill_alpha(buf, x, y, w, clock[1] + clock[3] - y, (6, 8, 14), 90)
             self._home_base = bytearray(buf)
             self._home_struct = struct
             self.pressed = saved
@@ -1192,8 +1194,8 @@ class Screen(object):
         block = 3 * line_h + 2 * leading
         ty = y + max(0, (h - block) // 2)
         step = line_h + leading
-        blit(buf, "UP %s" % self.up_rate, x + 16, ty, ink, 1)
-        blit(buf, "DN %s" % self.down_rate, x + 16, ty + step, ink, 1)
+        blit(buf, "\u25b2 %s" % self.up_rate, x + 16, ty, ink, 1)
+        blit(buf, "\u25bc %s" % self.down_rate, x + 16, ty + step, ink, 1)
         rx = x + w // 2 + 14
         blit(buf, "CPU %s" % cpu, rx, ty, ink, 1)
         blit(buf, "MEM %s" % mem, rx, ty + step, ink, 1)
