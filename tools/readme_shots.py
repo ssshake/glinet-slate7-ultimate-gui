@@ -137,13 +137,13 @@ def pin_stats():
     ui.read_mem_pct = lambda: 38
     ui.read_cpu_pct = lambda prev: (17, prev)
     ui.read_wan_rates = lambda prev, up, down: ("48K", "1.4M", prev)
-    ui.load_clients = lambda: list(preview.FAKE_CLIENTS)
+    ui.load_clients = lambda: list(preview.FAKE_CLIENTS) + list(preview.TEST_CLIENTS)
 
 
 def shoot_pages(zoom):
     screen = ui.Screen()
     screen.sample_meters()
-    screen.clients = list(preview.FAKE_CLIENTS)
+    screen.clients = list(preview.FAKE_CLIENTS) + list(preview.TEST_CLIENTS)
     buf = bytearray(preview.fbutil.FB_BYTES)
 
     def page(name, file_name=None):
