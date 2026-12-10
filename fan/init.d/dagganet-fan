@@ -44,4 +44,11 @@ stop() {
 	for p in $(pgrep -f '/root/dagganet/fan/fan_hold[.]sh' || true); do
 		kill "$p" 2>/dev/null || true
 	done
+	# Hold loops from older versions ignore TERM.
+	if pgrep -f '/root/dagganet/fan/fan_hold[.]sh' >/dev/null 2>&1; then
+		sleep 1
+		for p in $(pgrep -f '/root/dagganet/fan/fan_hold[.]sh' || true); do
+			kill -9 "$p" 2>/dev/null || true
+		done
+	fi
 }

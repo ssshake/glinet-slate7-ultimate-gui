@@ -17,6 +17,11 @@ stop_programs() {
 		kill "$pid" 2>/dev/null
 	done
 	sleep 1
+	# Anything that ignored the polite stop, like the fan hold loop from
+	# older versions, is ended for good.
+	for pid in $(pgrep -f '/root/dagganet/lcd/' 2>/dev/null) $(pgrep -f '/root/dagganet/fan/' 2>/dev/null); do
+		kill -9 "$pid" 2>/dev/null
+	done
 }
 
 echo "This removes DaGGaNet from the router:"

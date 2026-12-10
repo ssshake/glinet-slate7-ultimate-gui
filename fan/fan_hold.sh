@@ -43,9 +43,16 @@ drop_pid() {
 	pid=$(cat "$PID_FILE" 2>/dev/null || true)
 	[ "$pid" = "$$" ] && rm -f "$PID_FILE"
 }
-trap drop_pid EXIT INT TERM
+# A trap that only cleans up swallows the signal and the loop carries on,
+# which put the old duty back after STOCK. Exit on it instead. The sleep runs
+# in the background so a stop does not wait for it to finish.
+SLEEP=""
+trap drop_pid EXIT
+trap '[ -n "$SLEEP" ] && kill "$SLEEP" 2>/dev/null; exit 0' INT TERM
 
 while true; do
 	apply
-	sleep 10
+	sleep 10 &
+	SLEEP=$!
+	wait "$SLEEP"
 done
