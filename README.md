@@ -80,7 +80,7 @@ The issue with the stock firmware's fan control is it only kicks the fan in at 7
 
 ![Connected clients](docs/screenshots/clients.png)
 
-Online devices with their hostname and IP, four to a page. The list comes from GL.iNet's own client tracking, with ARP and the DHCP leases as a fallback. I find this really useful to quickly looking up IPs when I'm on the road at event centers doing demos. 
+Online devices with their hostname and IP, eight to a page. With more than eight, ▲ and ▼ above BACK flip between pages. The list comes from GL.iNet's own client tracking, with ARP and the DHCP leases as a fallback. I find this really useful to quickly looking up IPs when I'm on the road at event centers doing demos. 
 
 ### Network check
 
@@ -221,6 +221,15 @@ python tools/preview.py --wallpaper tools/wallpaper.jpg --buttons my-buttons.con
 python tools/preview.py --saver fish
 python tools/preview.py --saver marquee --marquee my-text.txt
 ```
+
+`tools/preview.sh` is a shortcut that opens the preview with the project wallpaper and a test "Custom Action" script button from `tools/preview-buttons.conf`. Extra arguments go through to `preview.py`:
+
+```sh
+sh tools/preview.sh
+sh tools/preview.sh --page clients
+```
+
+The preview lists extra test clients, so the client list has several pages to flip through.
 
 Click to touch. Press S to save a screenshot to `tools/screenshots/`, H to go home, and Esc to quit.
 

@@ -28,13 +28,8 @@ OUT = os.path.join(ROOT, "docs", "screenshots")
 # rocks stay in the strip. The strip is then fitted to 283x76.
 CROP = (0.03, 0.24, 0.97, 0.69)
 
-FAKE_BUTTONS = """slot=1
-enabled=1
-label=Custom Action
-script=example.sh
-mode=oneshot
-confirm=1
-"""
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "preview-buttons.conf"), "r") as _handle:
+    FAKE_BUTTONS = _handle.read()
 
 MARQUEE = ["aqua:SCROLLING MARQUEE"]
 

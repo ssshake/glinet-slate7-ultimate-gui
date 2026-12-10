@@ -63,6 +63,21 @@ FAKE_CLIENTS = [
     ("raspberrypi", "192.168.8.150"),
     ("work-laptop", "192.168.8.162"),
 ]
+# Extra clients for the preview only, so the client list has pages to flip
+# through. The README screenshots stay with FAKE_CLIENTS.
+TEST_CLIENTS = [
+    ("ipad-pro", "192.168.8.171"),
+    ("galaxy-s24", "192.168.8.174"),
+    ("echo-dot", "192.168.8.180"),
+    ("nintendo-switch", "192.168.8.183"),
+    ("macbook-air", "192.168.8.190"),
+    ("", "192.168.8.197"),
+    ("printer-hp-officejet-pro", "192.168.8.201"),
+    ("chromecast", "192.168.8.205"),
+    ("steam-deck", "192.168.8.212"),
+    ("thermostat", "192.168.8.230"),
+    ("guest-phone", "192.168.8.244"),
+]
 
 _log_sink = []
 
@@ -146,7 +161,7 @@ def install_fakes(screen_state, fake_stats):
 
     if not fake_stats:
         return
-    ui.load_clients = lambda: list(FAKE_CLIENTS)
+    ui.load_clients = lambda: list(FAKE_CLIENTS) + list(TEST_CLIENTS)
     ui.read_cpu_c = lambda: 48 + int(4 * math.sin(time.time() / 7.0))
     ui.read_mem_pct = lambda: 37 + int(3 * math.sin(time.time() / 11.0))
 

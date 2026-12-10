@@ -872,15 +872,16 @@ class Screen(object):
 
     def clients_buttons(self):
         pages = max(1, (len(self.clients) + CLIENT_ROWS - 1) // CLIENT_ROWS)
-        if self.client_page >= pages:
-            self.client_page = pages - 1
-        if self.client_page < 0:
+        if self.client_page >= pages or self.client_page < 0:
             self.client_page = 0
         buttons = []
-        if self.client_page > 0:
-            buttons.append(("clientprev", "PREV", (58, 66, 96), self._cell(0, 1)))
-        if self.client_page < pages - 1:
-            buttons.append(("clientnext", "NEXT", (58, 66, 96), self._cell(2, 1)))
+        if pages > 1:
+            # Both page buttons share the top-right cell so the list keeps the rest.
+            # Side by side, so each keeps the cell's full height for a finger.
+            x, y, w, h = self._cell(3, 0)
+            half = (w - 1) // 2
+            buttons.append(("clientprev", "\u25b2", (58, 66, 96), (x, y, half, h)))
+            buttons.append(("clientnext", "\u25bc", (58, 66, 96), (x + half + 1, y, w - half - 1, h)))
         buttons.append(("clientsback", "BACK", (58, 66, 96), self._cell(3, 1)))
         return tuple(buttons)
 
@@ -1229,16 +1230,16 @@ class Screen(object):
             else:
                 fill_vgrad(buf, x, y, w, h, (70, 74, 84), (32, 34, 40), 150)
                 ink = (220, 224, 232)
-            center_text(buf, label, box, ink, 1)
+            center_text(buf, label, box, ink, SCALE if name in ("clientprev", "clientnext") else 1)
 
     def paint_clients(self, buf):
         pages = max(1, (len(self.clients) + CLIENT_ROWS - 1) // CLIENT_ROWS)
         if self.client_page >= pages:
-            self.client_page = pages - 1
+            self.client_page = 0
         self._paint_cached("clients", self._draw_clients, buf, (self.client_page, len(self.clients)))
         fill_alpha(buf, 0, 0, W, H, (6, 8, 14), 110)
         self._draw_clients(buf)
-        paint_client_lines(buf, self.clients, self.client_page)
+        paint_client_lines(buf, self.clients, self.client_page, (0, 0, self._cell(3, 0)[0], H))
         self.clients_shown = tuple(self.clients)
 
     def paint_debug(self, buf):
@@ -1509,33 +1510,36 @@ def _ip_key(ip):
         return (999, 999, 999, 999)
 
 
-CLIENT_ROWS = 4
+CLIENT_ROWS = 8
 CLIENT_LIST_H = 37
 
 
-def paint_client_lines(buf, clients, page):
+def paint_client_lines(buf, clients, page, box):
+    bx, by, bw, bh = box
     chunk = clients[page * CLIENT_ROWS:(page + 1) * CLIENT_ROWS]
     if not chunk:
-        center_line(buf, "NONE", (0, 0, W, CLIENT_LIST_H), (236, 242, 248), 1)
+        center_line(buf, "NONE", box, (236, 242, 248), 1)
         return
     ink = (244, 247, 252)
     dim = (186, 220, 228)
     line_h = 7
     gap = 2
     block = len(chunk) * line_h + (len(chunk) - 1) * gap
-    y = max(1, (CLIENT_LIST_H - block) // 2)
-    ip_col = 122
+    y = by + max(1, (bh - block) // 2)
+    right = bx + bw - 4
+    # Room for a typical 192.168.x.y address, so short ones line up.
+    ip_col = right - text_width("192.168.88.888", 1)
     for host, ip in chunk:
         ip_w = text_width(ip, 1)
         ip_x = ip_col
-        if ip_x + ip_w > W - 4:
-            ip_x = max(88, W - 4 - ip_w)
-        room = ip_x - 8
+        if ip_x + ip_w > right:
+            ip_x = max(bx + 88, right - ip_w)
+        room = ip_x - bx - 8
         shown = host
         while shown and text_width(shown, 1) > room:
             shown = shown[:-1]
         if shown:
-            blit(buf, shown, 4, y, ink, 1)
+            blit(buf, shown, bx + 4, y, ink, 1)
         blit(buf, ip, ip_x, y, dim, 1)
         y += line_h + gap
 
@@ -2375,12 +2379,10 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
     if name == "debugback":
         screen.page = "home"
         return
-    if name == "clientprev":
-        if screen.client_page > 0:
-            screen.client_page -= 1
-        return
-    if name == "clientnext":
-        screen.client_page += 1
+    if name in ("clientprev", "clientnext"):
+        pages = max(1, (len(screen.clients) + CLIENT_ROWS - 1) // CLIENT_ROWS)
+        step = -1 if name == "clientprev" else 1
+        screen.client_page = (screen.client_page + step) % pages
         return
     if name.startswith("s") and name[1:].isdigit():
         set_fan_speed(screen, int(name[1:]))
