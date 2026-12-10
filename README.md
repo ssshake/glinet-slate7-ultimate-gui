@@ -138,7 +138,7 @@ The setup script:
 - Installs the LuCI page.
 - Binds the side switch to this UI.
 - Stops `gl_screen` from starting at boot.
-- Installs the `dagganet-idle` and `dagganet-fan` boot services.
+- Installs the `dagganet-idle`, `dagganet-fan` and `dagganet-brightness` boot services. The last one keeps the custom screen and screen savers at the brightness set in the GL.iNet admin panel, which the stock screen otherwise only applies while it is showing.
 
 Afterwards, log out of LuCI and back in, and flip the side switch once so the screen matches it.
 
@@ -146,9 +146,9 @@ The pieces can also be installed on their own:
 
 | Script | Installs |
 | --- | --- |
-| `luci/install.sh` | The LuCI page and both services |
-| `lcd/setup-ui.sh` | The side switch hook and both services |
-| `install-services.sh` | Only the screen saver and fan boot services |
+| `luci/install.sh` | The LuCI page and the boot services |
+| `lcd/setup-ui.sh` | The side switch hook and the boot services |
+| `install-services.sh` | Only the screen saver, fan and brightness boot services |
 
 ## Uninstall
 
@@ -161,7 +161,7 @@ ssh -t root@192.168.8.1 sh /root/dagganet/uninstall.sh
 The script lists what it is about to remove, asks you to type `yes`, then explains each step as it goes. It:
 
 - Stops the custom screen, screen savers and marquee.
-- Removes the screen saver and fan boot services, and hands the fan back to the stock fan control.
+- Removes the screen saver, fan and brightness boot services, and hands the fan back to the stock fan control.
 - Unhooks the side switch and turns the stock GL.iNet screen back on, including at boot.
 - Removes the DaGGaNet page from LuCI.
 - Deletes all DaGGaNet settings.
