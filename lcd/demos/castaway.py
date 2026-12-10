@@ -337,10 +337,6 @@ def _island():
         for y in range(cy - 2, cy + 2):
             if (x, y) in pixels and abs((x - TREE_BASE[0] - 9) / 8.0) + abs((y - cy) / 2.5) < 1.0:
                 pixels[(x, y)] = _mix(pixels[(x, y)], (150, 120, 70), 0.45)
-    # A starfish at the far end, for anyone who looks closely.
-    sx, sy = cx + rx - 9, cy + 2
-    for ox, oy in ((0, 0), (-1, 0), (1, 0), (0, -1), (-1, 1), (1, 1)):
-        pixels[(sx + ox, sy + oy)] = (224, 70, 52)
     return _shape(pixels)
 
 
