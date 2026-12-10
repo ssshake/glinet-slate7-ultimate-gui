@@ -54,7 +54,7 @@ MARQUEE_SAMPLE = [
     "yellow!:BLINKING \u25b2\u25bc",
     "lime:\u263a \u263b \u2666 \u25cf \u2591\u2592\u2593 \u266a",
 ]
-PAGES = ("home", "fan", "savers", "savers2", "clients", "debug", "confirm")
+PAGES = ("home", "fan", "bright", "savers", "savers2", "clients", "debug", "confirm")
 FAKE_CLIENTS = [
     ("rich-desktop", "192.168.8.101"),
     ("pixel-8", "192.168.8.115"),
@@ -127,6 +127,14 @@ def install_fakes(screen_state, fake_stats):
 
     ui.set_fan_speed = set_fan_speed
     ui.toggle_stock_fan = toggle_stock_fan
+
+    def save_brightness(level):
+        screen_state["bright"] = level
+        log("brightness saved as %d" % level)
+
+    ui.read_brightness = lambda: screen_state["bright"]
+    ui.apply_brightness = lambda level: None
+    ui.save_brightness = save_brightness
 
     if not fake_stats:
         return
@@ -350,11 +358,13 @@ class Preview(object):
             ui.start_ping(self.screen)
         elif page == "fan":
             ui.refresh_fan(self.screen)
+        elif page == "bright":
+            ui.open_brightness(self.screen)
 
     def state_tag(self):
         s = self.screen
         return (
-            s.page, s.pressed, s.client_page, s.idle_on, s.fan_stock, s.fan_duty, s.rpm, s.cpu_c,
+            s.page, s.pressed, s.client_page, s.idle_on, s.fan_stock, s.fan_duty, s.bright, s.rpm, s.cpu_c,
             ui.clock_text(), s.meter_tag(), tuple(s.clients), s.ping_rev,
             tuple(sorted(s.custom_note.items())), s.confirm_title,
         )
@@ -399,10 +409,16 @@ class Preview(object):
         x, y = self.point(event)
         self.held = self.screen.hit(x, y)
         self.screen.pressed = self.held
+        if self.held == "bslider":
+            ui.slide_brightness(self.screen, x)
         self.redraw()
 
     def on_drag(self, event):
         if self.swallow:
+            return
+        if self.held == "bslider":
+            if ui.slide_brightness(self.screen, self.point(event)[0]):
+                self.redraw()
             return
         name = self.screen.hit(*self.point(event))
         if name != self.held:
@@ -418,7 +434,9 @@ class Preview(object):
         chosen = self.held
         self.held = None
         self.screen.pressed = None
-        if chosen and chosen == self.screen.hit(x, y):
+        if chosen == "bslider":
+            ui.finish_brightness(self.screen)
+        elif chosen and chosen == self.screen.hit(x, y):
             self.act(chosen, x, y)
         self.redraw()
 
@@ -521,7 +539,7 @@ def main():
         ui.BUTTONS_CONF = os.path.abspath(args.buttons)
     ui.BUTTONS_STATE = os.path.join(ROOT, "tools", ".preview-button-state")
 
-    install_fakes({"idle": False, "stock": True, "duty": 0}, not args.real_stats)
+    install_fakes({"idle": False, "stock": True, "duty": 0, "bright": 7}, not args.real_stats)
     Preview(args).root.mainloop()
 
 

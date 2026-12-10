@@ -58,7 +58,15 @@ Add **Text marquee** to the idle screen saver, and the sign comes back on its ow
 
 The top row shows WAN throughput, CPU load, memory, CPU temperature and the number of connected clients. The clock sits in the middle. The backdrop is the wallpaper you set for the stock screen in the GL.iNet admin panel.
 
-The top-left button runs a script of your choice, under a label you pick. Tapping the UP/DN rates opens the network check.
+The top-left button runs a script of your choice, under a label you pick. Tapping the UP/DN rates opens the network check, and tapping the clock opens the brightness screen.
+
+### Brightness
+
+![Brightness](docs/screenshots/brightness.png)
+
+To get here, tap the clock in the middle of the home screen. Drag or tap the bar, then tap OK to return home. The new level takes effect as you drag and is saved when you lift your finger.
+
+This is the same screen brightness setting as the GL.iNet admin panel, so the stock screen and the web UI follow whatever you pick here. The custom screen and screen savers follow a change made in the admin panel too.
 
 ### Fan
 

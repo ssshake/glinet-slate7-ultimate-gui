@@ -73,6 +73,18 @@ def fan_color(index):
     return FAN_STOPS[index]
 
 
+# Deep green at the dim end, vivid green in the middle, white-green at full.
+BRIGHT_STOPS = ((0, 52, 14), (40, 210, 60), (225, 255, 220))
+
+
+def bright_color(t):
+    if t <= 0.5:
+        a, b, t = BRIGHT_STOPS[0], BRIGHT_STOPS[1], t * 2
+    else:
+        a, b, t = BRIGHT_STOPS[1], BRIGHT_STOPS[2], t * 2 - 1
+    return tuple(int(lo + (hi - lo) * t) for lo, hi in zip(a, b))
+
+
 def ioc_read(nr, size):
     return (2 << 30) | (size << 16) | (ord("E") << 8) | nr
 
@@ -750,6 +762,8 @@ class Screen(object):
         self.idle_on = idle_running()
         self.fan_stock = True
         self.fan_duty = 0
+        self.bright = BRIGHT_LEVELS
+        self.bright_saved = BRIGHT_LEVELS
         self.cpu_c = None
         self.rpm = None
         self.confirm_title = ""
@@ -792,6 +806,8 @@ class Screen(object):
             )
         if self.page == "fan":
             return self.fan_buttons()
+        if self.page == "bright":
+            return self.bright_buttons()
         if self.page == "savers":
             return self.show_buttons()
         if self.page == "savers2":
@@ -1008,6 +1024,51 @@ class Screen(object):
                 fill(buf, x, y, w, h, color)
                 center_line(buf, label, box, (244, 246, 252), SCALE)
 
+    def bright_slider(self):
+        margin = 2
+        buttons = 27
+        return (margin, margin, W - margin * 2, H - margin * 2 - 3 - buttons)
+
+    def bright_buttons(self):
+        margin = 2
+        gap = 3
+        sx, sy, sw, sh = self.bright_slider()
+        y2 = sy + sh + gap
+        height = H - margin - y2
+        width = (W - margin * 2 - gap * 2) // 3
+        return (
+            ("bslider", "", FAN_BG, (sx, sy, sw, sh)),
+            ("brightback", "OK", (58, 66, 96), ((W - width) // 2, y2, width, height)),
+        )
+
+    def paint_bright(self, buf):
+        fill(buf, 0, 0, W, H, FAN_BG)
+        x, y, w, h = self.bright_slider()
+        step = w // BRIGHT_LEVELS
+        extra = w - step * BRIGHT_LEVELS
+        left = x
+        for index in range(BRIGHT_LEVELS):
+            width = step + (1 if index >= BRIGHT_LEVELS - extra else 0)
+            if index < self.bright:
+                color = bright_color(index / float(BRIGHT_LEVELS - 1))
+            else:
+                # Light enough that the black percentage still reads over it.
+                color = (96, 104, 126)
+            fill(buf, left, y, width - 1, h, color)
+            left += width
+        center_line(buf, "%d%%" % (self.bright * 100 // BRIGHT_LEVELS), (x, y, w, h), (0, 0, 0), 3)
+        for name, label, color, box in self.buttons():
+            if name == "bslider":
+                continue
+            bx, by, bw, bh = box
+            if name == self.pressed:
+                fill(buf, bx, by, bw, bh, (255, 255, 255))
+                fill(buf, bx + 3, by + 3, bw - 6, bh - 6, (8, 10, 16))
+                center_line(buf, label, box, (255, 255, 255), SCALE)
+            else:
+                fill(buf, bx, by, bw, bh, color)
+                center_line(buf, label, box, (244, 246, 252), SCALE)
+
     def _draw_home(self, buf, only=None, alpha=150):
         launchers = ("marquee", "matrix", "starfield", "plasma", "mystify", "party", "comet", "life", "fish", "castaway", "clients")
         for name, label, _color, box in self.buttons():
@@ -1100,6 +1161,10 @@ class Screen(object):
         if self.pressed == "debug":
             rx, ry, rw, rh = self.rates_box()
             fill_alpha(buf, rx, ry, rw, rh, (8, 10, 16), 150)
+            return
+        if self.pressed == "bright":
+            cx, cy, cw, ch = self.clock_box()
+            fill_alpha(buf, cx, cy, cw, ch, (8, 10, 16), 150)
             return
         cache = _PAGE_CACHE.get("home")
         if not cache:
@@ -1226,6 +1291,9 @@ class Screen(object):
         if self.page == "fan":
             self.paint_fan(buf)
             return
+        if self.page == "bright":
+            self.paint_bright(buf)
+            return
         if self.page == "savers":
             self.paint_savers(buf)
             return
@@ -1248,6 +1316,9 @@ class Screen(object):
             bx, by, bw, bh = self.rates_box()
             if bx <= x < bx + bw and by <= y < by + bh:
                 return "debug"
+            bx, by, bw, bh = self.clock_box()
+            if bx <= x < bx + bw and by <= y < by + bh:
+                return "bright"
         for name, _label, _color, box in self.buttons():
             bx, by, bw, bh = box
             if bx <= x < bx + bw and by <= y < by + bh:
@@ -1934,6 +2005,83 @@ def toggle_stock_fan(screen):
     refresh_fan(screen)
 
 
+# The GL.iNet admin panel's screen brightness, 1 to 10.
+GL_SCREEN_CONF = "/etc/config/gl_screen"
+BRIGHT_LEVELS = 10
+
+
+def read_brightness():
+    try:
+        with open(GL_SCREEN_CONF, "r") as handle:
+            for line in handle:
+                parts = line.split()
+                if len(parts) >= 3 and parts[0] == "option" and parts[1] == "BRIGHTNESS":
+                    value = parts[2].strip("'\"")
+                    if value.isdigit() and 1 <= int(value) <= BRIGHT_LEVELS:
+                        return int(value)
+    except OSError:
+        pass
+    return BRIGHT_LEVELS
+
+
+def apply_brightness(level):
+    # Same rule as set_brightness in /etc/gl_screen/platform.sh: 1 to 9 go
+    # straight to the panel and 10 is its full brightness.
+    for path in glob.glob("/sys/class/backlight/*/brightness"):
+        try:
+            with open(os.path.join(os.path.dirname(path), "max_brightness"), "r") as handle:
+                top = int(handle.read().strip())
+            with open(path, "w") as handle:
+                handle.write("%d\n" % (top if level >= BRIGHT_LEVELS else min(level, top)))
+        except (OSError, ValueError):
+            continue
+        return
+
+
+def save_brightness(level):
+    # brightness_sync.sh applies a saved change by itself, and gl_screen
+    # reads it the next time it starts.
+    subprocess.call(
+        ["uci", "set", "gl_screen.generic.BRIGHTNESS=%d" % level],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    subprocess.call(
+        ["uci", "commit", "gl_screen"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def open_brightness(screen):
+    screen.bright = read_brightness()
+    screen.bright_saved = screen.bright
+
+
+def set_brightness(screen, level):
+    level = max(1, min(BRIGHT_LEVELS, level))
+    screen.bright = level
+    apply_brightness(level)
+    if level != screen.bright_saved:
+        save_brightness(level)
+        screen.bright_saved = level
+
+
+def slide_brightness(screen, x):
+    # Follows the finger without saving. finish_brightness saves on release.
+    bx, _by, bw, _bh = screen.bright_slider()
+    level = max(1, min(BRIGHT_LEVELS, 1 + (x - bx) * BRIGHT_LEVELS // bw))
+    if level == screen.bright:
+        return False
+    screen.bright = level
+    apply_brightness(level)
+    return True
+
+
+def finish_brightness(screen):
+    set_brightness(screen, screen.bright)
+
+
 SCRIPT_DIR = os.path.join(os.path.dirname(HERE), "custom-scripts")
 BUTTONS_CONF = "/etc/dagganet-buttons.conf"
 BUTTONS_STATE = "/etc/dagganet-button-state"
@@ -2120,6 +2268,13 @@ def act(name, screen, fd, buf, x, y, raw_x, raw_y):
         refresh_fan(screen)
         return
     if name == "fanback":
+        screen.page = "home"
+        return
+    if name == "bright":
+        screen.page = "bright"
+        open_brightness(screen)
+        return
+    if name == "brightback":
         screen.page = "home"
         return
     if name == "savers":
@@ -2343,16 +2498,25 @@ def main():
                     note_touch()
                     name = screen.hit(x, y) if down else None
                     if down:
-                        if held != name:
+                        if held == "bslider":
+                            # The slider keeps the finger even when it slides off.
+                            if slide_brightness(screen, x):
+                                screen.paint(buf)
+                                present(fd, buf)
+                        elif held != name:
                             held = name
                             screen.pressed = name
+                            if name == "bslider":
+                                slide_brightness(screen, x)
                             screen.paint(buf)
                             present(fd, buf)
                     else:
                         chosen = held
                         held = None
                         screen.pressed = None
-                        if chosen and chosen == screen.hit(x, y):
+                        if chosen == "bslider":
+                            finish_brightness(screen)
+                        elif chosen and chosen == screen.hit(x, y):
                             act(chosen, screen, fd, buf, x, y, pending_x, pending_y)
                         screen.paint(buf)
                         present(fd, buf)
